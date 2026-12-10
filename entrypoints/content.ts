@@ -16,7 +16,7 @@ const WAVE_BAR_COUNT = 16;
 const WAVE_MIN_HEIGHT_PX = 2;
 const WAVE_MAX_HEIGHT_PX = 16;
 const WAVE_DECAY_INTERVAL_MS = 80;
-const MIN_OVERLAY_WIDTH_PX = 340;
+const MIN_OVERLAY_WIDTH_PX = 380;
 const MIN_LIST_HEIGHT_PX = 64;
 
 const DISPLAY_MODE_CYCLE: SubtitleDisplayMode[] = [
@@ -70,7 +70,7 @@ const OVERLAY_STYLES = `
 
   .anysub-header {
     display: grid;
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
     gap: 8px;
     padding: 6px 10px 6px 12px;
@@ -90,7 +90,7 @@ const OVERLAY_STYLES = `
     justify-self: start;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     font-size: 12px;
     font-weight: 500;
     color: rgba(226, 232, 240, 0.85);
@@ -99,9 +99,47 @@ const OVERLAY_STYLES = `
   }
 
   .anysub-grip {
-    font-size: 13px;
-    line-height: 1;
-    opacity: 0.7;
+    display: inline-flex;
+    align-items: center;
+    width: 10px;
+    height: 14px;
+    flex-shrink: 0;
+    opacity: 0.55;
+    transition: opacity 0.15s ease;
+  }
+
+  .anysub-header:hover .anysub-grip {
+    opacity: 0.9;
+  }
+
+  .anysub-collapse-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: rgba(226, 232, 240, 0.8);
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .anysub-collapse-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+  }
+
+  .anysub-chevron {
+    width: 12px;
+    height: 12px;
+    transition: transform 0.15s ease;
+  }
+
+  .anysub-overlay.is-minimized .anysub-chevron {
+    transform: rotate(-90deg);
   }
 
   .anysub-wave {
@@ -183,11 +221,12 @@ const OVERLAY_STYLES = `
     border-color: rgba(56, 189, 248, 0.55);
   }
 
-  .anysub-btn-icon {
-    min-width: 22px;
-    padding: 0 5px;
-    font-size: 13px;
-    font-weight: 600;
+  .anysub-divider {
+    width: 1px;
+    height: 14px;
+    margin: 0 2px;
+    background: rgba(255, 255, 255, 0.16);
+    flex-shrink: 0;
   }
 
   .anysub-btn-danger {
@@ -513,10 +552,10 @@ export default defineContentScript({
         boxEl.classList.toggle('is-minimized', minimized);
       }
       if (minimizeBtnEl) {
-        minimizeBtnEl.textContent = minimized ? '+' : '−';
         const label = minimized ? 'Expand subtitles' : 'Minimize subtitles';
         minimizeBtnEl.title = label;
         minimizeBtnEl.setAttribute('aria-label', label);
+        minimizeBtnEl.setAttribute('aria-expanded', String(!minimized));
       }
       if (!minimized) {
         clampBounds();
@@ -813,15 +852,46 @@ export default defineContentScript({
       const dragHandle = document.createElement('div');
       dragHandle.className = 'anysub-drag-handle';
 
-      const grip = document.createElement('span');
-      grip.className = 'anysub-grip';
+      const svgNs = 'http://www.w3.org/2000/svg';
+      const grip = document.createElementNS(svgNs, 'svg');
+      grip.setAttribute('class', 'anysub-grip');
+      grip.setAttribute('viewBox', '0 0 10 14');
+      grip.setAttribute('fill', 'currentColor');
       grip.setAttribute('aria-hidden', 'true');
-      grip.textContent = '⋮⋮';
+      for (const cy of [3, 7, 11]) {
+        for (const cx of [3, 7]) {
+          const dot = document.createElementNS(svgNs, 'circle');
+          dot.setAttribute('cx', String(cx));
+          dot.setAttribute('cy', String(cy));
+          dot.setAttribute('r', '1.15');
+          grip.appendChild(dot);
+        }
+      }
+
+      minimizeBtnEl = document.createElement('button');
+      minimizeBtnEl.type = 'button';
+      minimizeBtnEl.className = 'anysub-collapse-btn';
+      const chevron = document.createElementNS(svgNs, 'svg');
+      chevron.setAttribute('class', 'anysub-chevron');
+      chevron.setAttribute('viewBox', '0 0 12 12');
+      chevron.setAttribute('fill', 'none');
+      chevron.setAttribute('stroke', 'currentColor');
+      chevron.setAttribute('stroke-width', '1.75');
+      chevron.setAttribute('stroke-linecap', 'round');
+      chevron.setAttribute('stroke-linejoin', 'round');
+      chevron.setAttribute('aria-hidden', 'true');
+      const chevronPath = document.createElementNS(svgNs, 'path');
+      chevronPath.setAttribute('d', 'M3 4.5 6 7.5 9 4.5');
+      chevron.appendChild(chevronPath);
+      minimizeBtnEl.appendChild(chevron);
+      minimizeBtnEl.addEventListener('click', () => {
+        setMinimized(!isMinimized);
+      });
 
       const title = document.createElement('span');
       title.textContent = 'AnySub';
 
-      dragHandle.append(grip, title);
+      dragHandle.append(grip, minimizeBtnEl, title);
 
       const waveEl = document.createElement('div');
       waveEl.className = 'anysub-wave';
@@ -889,12 +959,9 @@ export default defineContentScript({
         showPlaceholderIfEmpty();
       });
 
-      minimizeBtnEl = document.createElement('button');
-      minimizeBtnEl.type = 'button';
-      minimizeBtnEl.className = 'anysub-btn anysub-btn-icon';
-      minimizeBtnEl.addEventListener('click', () => {
-        setMinimized(!isMinimized);
-      });
+      const dividerEl = document.createElement('span');
+      dividerEl.className = 'anysub-divider';
+      dividerEl.setAttribute('aria-hidden', 'true');
 
       const stopBtnEl = document.createElement('button');
       stopBtnEl.type = 'button';
@@ -910,7 +977,7 @@ export default defineContentScript({
         browser.runtime.sendMessage(msg).catch(() => {});
       });
 
-      actionsEl.append(modeBtnEl, copyBtnEl, clearBtnEl, minimizeBtnEl, stopBtnEl);
+      actionsEl.append(modeBtnEl, copyBtnEl, clearBtnEl, dividerEl, stopBtnEl);
       headerEl.append(dragHandle, waveEl, actionsEl);
 
       listEl = document.createElement('div');
