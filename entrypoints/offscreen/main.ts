@@ -6,15 +6,22 @@ import {
   type ExtensionMessage,
   type WhisperModelId,
 } from '@/lib/messages';
+import { SileroVADChunker } from '@/lib/vad';
+
+const ORT_WASM_PATHS = new URL(
+  '/ort/',
+  browser.runtime.getURL('/offscreen.html'),
+).href;
+const VAD_MODEL_URL = new URL(
+  '/vad/silero_vad_v5.onnx',
+  browser.runtime.getURL('/offscreen.html'),
+).href;
 
 // Configure Transformers.js for MV3 extension environment
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 if (env.backends.onnx.wasm) {
-  env.backends.onnx.wasm.wasmPaths = new URL(
-    '/ort/',
-    browser.runtime.getURL('/offscreen.html'),
-  ).href;
+  env.backends.onnx.wasm.wasmPaths = ORT_WASM_PATHS;
 }
 
 type ASRResult = { text?: string } | Array<{ text?: string }>;
@@ -23,10 +30,11 @@ type ASRPipeline = (
   options?: Record<string, unknown>,
 ) => Promise<ASRResult>;
 
-const TARGET_CHUNK_SAMPLES = 40000; // 2.5s at 16kHz
-const MAX_QUEUED_CHUNKS = 12; // ~6s cap to avoid runaway latency
-const SILENCE_RMS_THRESHOLD = 0.008;
+const MAX_VAD_FRAMES_QUEUED = 200; // ~6.4s safety cap
+const MAX_PENDING_SEGMENTS = 3; // Cap queued sentences to keep live latency low
+const SILENCE_RMS_THRESHOLD = 0.005;
 
+let vad: SileroVADChunker | null = null;
 let transcriber: ASRPipeline | null = null;
 let loadedModelId: WhisperModelId | null = null;
 
@@ -36,8 +44,13 @@ let loadedLangPair: string | null = null;
 let audioCtx: AudioContext | null = null;
 let mediaStream: MediaStream | null = null;
 let workletNode: AudioWorkletNode | null = null;
-let audioBufferQueue: Float32Array[] = [];
-let isProcessing = false;
+
+let vadFrameQueue: Float32Array[] = [];
+let isRunningVad = false;
+
+let speechSegmentQueue: Float32Array[] = [];
+let isTranscribing = false;
+
 let isCapturing = false;
 let activeTabId: number | null = null;
 let activeConfig: CaptureConfig | null = null;
@@ -64,6 +77,19 @@ async function hasWebGPU(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+async function initVAD() {
+  if (vad) {
+    vad.reset();
+    return;
+  }
+
+  notifyStatus('loading_models', 'Loading Silero VAD model...');
+  vad = await SileroVADChunker.create({
+    modelUrl: VAD_MODEL_URL,
+    wasmPaths: ORT_WASM_PATHS,
+  });
 }
 
 async function initWhisper(modelId: WhisperModelId) {
@@ -184,66 +210,105 @@ function isHallucinationOrEmpty(text: string): boolean {
   return false;
 }
 
-async function processAudioQueue() {
-  if (!isCapturing || isProcessing || !transcriber || !activeConfig || activeTabId === null) {
+/**
+ * Sequentially feed 512-sample (32ms) frames into Silero VAD to preserve RNN
+ * state ordering and emit sentence-bounded speech segments.
+ */
+async function drainVadQueue() {
+  if (isRunningVad || !vad || !isCapturing) return;
+  isRunningVad = true;
+
+  try {
+    while (isCapturing && vadFrameQueue.length > 0 && vad) {
+      const frame = vadFrameQueue.shift();
+      if (!frame) break;
+
+      const segment = await vad.processFrame(frame);
+      if (segment && isCapturing) {
+        speechSegmentQueue.push(segment);
+        if (speechSegmentQueue.length > MAX_PENDING_SEGMENTS) {
+          speechSegmentQueue.shift();
+        }
+        void drainSpeechQueue();
+      }
+    }
+  } catch (err) {
+    console.error('[AnySub Offscreen] VAD processing error:', err);
+  } finally {
+    isRunningVad = false;
+    if (isCapturing && vadFrameQueue.length > 0) {
+      void drainVadQueue();
+    }
+  }
+}
+
+/**
+ * Sequentially transcribe VAD-chunked speech segments with Whisper and
+ * translate them with Chrome Built-in Translator.
+ */
+async function drainSpeechQueue() {
+  if (
+    isTranscribing ||
+    !isCapturing ||
+    !transcriber ||
+    !activeConfig ||
+    activeTabId === null
+  ) {
     return;
   }
 
-  const totalLength = audioBufferQueue.reduce((acc, arr) => acc + arr.length, 0);
-  if (totalLength < TARGET_CHUNK_SAMPLES) return;
-
-  isProcessing = true;
-  const tabId = activeTabId;
-  const config = activeConfig;
+  isTranscribing = true;
 
   try {
-    const merged = new Float32Array(totalLength);
-    let offset = 0;
-    while (audioBufferQueue.length > 0) {
-      const chunk = audioBufferQueue.shift();
-      if (!chunk) break;
-      merged.set(chunk, offset);
-      offset += chunk.length;
+    while (
+      isCapturing &&
+      speechSegmentQueue.length > 0 &&
+      activeConfig &&
+      activeTabId !== null
+    ) {
+      const segment = speechSegmentQueue.shift();
+      if (!segment) break;
+
+      if (computeRMS(segment) < SILENCE_RMS_THRESHOLD) {
+        continue;
+      }
+
+      const tabId = activeTabId;
+      const config = activeConfig;
+
+      const asrRaw = await transcriber(segment, {
+        language: getWhisperLanguageName(config.sourceLang),
+        task: 'transcribe',
+        no_repeat_ngram_size: 3,
+      });
+
+      const originalText =
+        (Array.isArray(asrRaw) ? asrRaw[0]?.text : asrRaw.text)?.trim() ?? '';
+
+      if (isHallucinationOrEmpty(originalText)) continue;
+
+      let translatedText = originalText;
+      if (translator && config.sourceLang !== config.targetLang) {
+        translatedText = (await translator.translate(originalText)).trim();
+      }
+
+      if (!isCapturing) break;
+
+      const msg: ExtensionMessage = {
+        target: 'background',
+        type: 'SUBTITLE_RESULT',
+        tabId,
+        original: originalText,
+        translated: translatedText,
+      };
+      await browser.runtime.sendMessage(msg);
     }
-
-    // Skip silent audio to save compute and avoid Whisper hallucinations
-    if (computeRMS(merged) < SILENCE_RMS_THRESHOLD) {
-      return;
-    }
-
-    const asrRaw = await transcriber(merged, {
-      language: getWhisperLanguageName(config.sourceLang),
-      task: 'transcribe',
-      no_repeat_ngram_size: 3,
-    });
-
-    const originalText = (
-      Array.isArray(asrRaw) ? asrRaw[0]?.text : asrRaw.text
-    )?.trim() ?? '';
-
-    if (isHallucinationOrEmpty(originalText)) return;
-
-    let translatedText = originalText;
-    if (translator && config.sourceLang !== config.targetLang) {
-      translatedText = (await translator.translate(originalText)).trim();
-    }
-
-    if (!isCapturing) return;
-
-    const msg: ExtensionMessage = {
-      target: 'background',
-      type: 'SUBTITLE_RESULT',
-      tabId,
-      original: originalText,
-      translated: translatedText,
-    };
-    await browser.runtime.sendMessage(msg);
   } catch (err) {
     console.error('[AnySub Offscreen] Inference/translation error:', err);
   } finally {
-    isProcessing = false;
-    if (isCapturing && audioBufferQueue.length > 0) {
-      void processAudioQueue();
+    isTranscribing = false;
+    if (isCapturing && speechSegmentQueue.length > 0) {
+      void drainSpeechQueue();
     }
   }
 }
@@ -252,7 +317,9 @@ async function stopCapture(emitIdle = true) {
   isCapturing = false;
   activeTabId = null;
   activeConfig = null;
-  audioBufferQueue = [];
+  vadFrameQueue = [];
+  speechSegmentQueue = [];
+  vad?.reset();
 
   if (workletNode) {
     workletNode.port.onmessage = null;
@@ -284,6 +351,7 @@ async function startCapture(
 
   try {
     await initTranslator(config.sourceLang, config.targetLang);
+    await initVAD();
     await initWhisper(config.modelId);
 
     const constraints = {
@@ -315,11 +383,11 @@ async function startCapture(
 
     workletNode.port.onmessage = (event: MessageEvent<Float32Array>) => {
       if (!isCapturing) return;
-      audioBufferQueue.push(event.data);
-      if (audioBufferQueue.length > MAX_QUEUED_CHUNKS) {
-        audioBufferQueue.shift();
+      vadFrameQueue.push(event.data);
+      if (vadFrameQueue.length > MAX_VAD_FRAMES_QUEUED) {
+        vadFrameQueue.shift();
       }
-      void processAudioQueue();
+      void drainVadQueue();
     };
 
     source.connect(workletNode);

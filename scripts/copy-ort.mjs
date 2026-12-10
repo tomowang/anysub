@@ -5,9 +5,9 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(__dirname, '..');
-const outDir = join(rootDir, 'public', 'ort');
 
-// Resolve onnxruntime-web relative to @huggingface/transformers so pnpm's strict layout works
+// 1. Copy ONNX Runtime Wasm/MJS binaries into public/ort/
+const ortOutDir = join(rootDir, 'public', 'ort');
 const transformersPkg = join(
   rootDir,
   'node_modules',
@@ -18,21 +18,41 @@ const transformersPkg = join(
 
 if (!existsSync(transformersPkg)) {
   console.warn('[copy-ort] @huggingface/transformers not installed yet, skipping.');
-  process.exit(0);
+} else {
+  const transformersRequire = createRequire(realpathSync(transformersPkg));
+  const ortEntryPath = transformersRequire.resolve('onnxruntime-web');
+  const ortDistDir = dirname(ortEntryPath);
+
+  mkdirSync(ortOutDir, { recursive: true });
+
+  const files = readdirSync(ortDistDir).filter(
+    (f) =>
+      f.startsWith('ort-wasm-simd-threaded') &&
+      (f.endsWith('.wasm') || f.endsWith('.mjs')),
+  );
+
+  for (const file of files) {
+    cpSync(join(ortDistDir, file), join(ortOutDir, file));
+  }
+
+  console.log(`[copy-ort] Copied ${files.length} ONNX Runtime files to public/ort/`);
 }
 
-const transformersRequire = createRequire(realpathSync(transformersPkg));
-const ortEntryPath = transformersRequire.resolve('onnxruntime-web');
-const ortDistDir = dirname(ortEntryPath);
-
-mkdirSync(outDir, { recursive: true });
-
-const files = readdirSync(ortDistDir).filter(
-  (f) => f.startsWith('ort-wasm-simd-threaded') && (f.endsWith('.wasm') || f.endsWith('.mjs')),
+// 2. Copy Silero VAD v5 ONNX model into public/vad/
+const vadModelSrc = join(
+  rootDir,
+  'node_modules',
+  '@ricky0123',
+  'vad-web',
+  'dist',
+  'silero_vad_v5.onnx',
 );
+const vadOutDir = join(rootDir, 'public', 'vad');
 
-for (const file of files) {
-  cpSync(join(ortDistDir, file), join(outDir, file));
+if (!existsSync(vadModelSrc)) {
+  console.warn('[copy-ort] @ricky0123/vad-web not installed yet, skipping Silero VAD model.');
+} else {
+  mkdirSync(vadOutDir, { recursive: true });
+  cpSync(vadModelSrc, join(vadOutDir, 'silero_vad_v5.onnx'));
+  console.log('[copy-ort] Copied silero_vad_v5.onnx to public/vad/');
 }
-
-console.log(`[copy-ort] Copied ${files.length} ONNX Runtime files to public/ort/`);

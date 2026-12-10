@@ -5,7 +5,8 @@ Guidance for AI coding agents working in this repository (**AnySub**).
 ## Project Overview
 
 AnySub is a Chrome Extension (Manifest V3) built with **WXT**, **React 19**, and **TypeScript** that performs 100% local, real-time video speech recognition and translation:
-- **Tab Audio Capture**: `browser.tabCapture.getMediaStreamId` + `Offscreen Document` + `AudioWorklet` (`16 kHz` mono Float32 PCM)
+- **Tab Audio Capture**: `browser.tabCapture.getMediaStreamId` + `Offscreen Document` + `AudioWorklet` (`16 kHz` mono Float32 PCM, 512-sample / 32ms frames)
+- **Voice Activity Detection (VAD)**: Silero VAD v5 (`lib/vad.ts` via `onnxruntime-web`) for sentence-boundary chunking with soft/hard duration caps
 - **Speech Recognition (ASR)**: `@huggingface/transformers` (Whisper ONNX via WebGPU with automatic Wasm fallback)
 - **Translation**: Chrome Built-in `Translator` API (Chrome 138+, offline)
 - **Subtitles UI**: Shadow DOM overlay injected by the content script
@@ -41,8 +42,8 @@ Background Service Worker (entrypoints/background.ts)
 Offscreen Document (entrypoints/offscreen/main.ts)
   │  • Captures tab MediaStream via getUserMedia
   │  • Connects source -> audioCtx.destination (preserves tab audio)
-  │  • Connects source -> AudioWorklet (public/pcm-processor.js) -> 16kHz PCM
-  │  • RMS silence gate -> Whisper ASR -> Chrome Translator API
+  │  • Connects source -> AudioWorklet (public/pcm-processor.js) -> 16kHz 512-sample frames
+  │  • Silero VAD v5 (lib/vad.ts) sentence-boundary chunking -> RMS gate -> Whisper ASR -> Chrome Translator API
   │  • Sends SUBTITLE_RESULT / OFFSCREEN_STATUS -> Background
   ▼
 Content Script (entrypoints/content.ts)
@@ -53,14 +54,16 @@ Content Script (entrypoints/content.ts)
 
 - `wxt.config.ts` — WXT config, MV3 permissions (`tabCapture`, `offscreen`, `activeTab`, `scripting`), and CSP (`'wasm-unsafe-eval'`)
 - `lib/messages.ts` — Shared message protocol (`ExtensionMessage`), language list, and config types
+- `lib/vad.ts` — Streaming Silero VAD v5 (`onnxruntime-web`) sentence-boundary chunker
 - `types/chrome-ai.d.ts` — Global TypeScript declarations for Chrome's Built-in `Translator` API
 - `entrypoints/background.ts` — Service worker coordinator and message relay
-- `entrypoints/offscreen/` — Offscreen HTML + audio/Whisper/Translator pipeline
+- `entrypoints/offscreen/` — Offscreen HTML + audio/VAD/Whisper/Translator pipeline
 - `entrypoints/popup/` — React popup UI for language/model selection, pre-warm, and controls
 - `entrypoints/content.ts` — `<all_urls>` Shadow DOM subtitle overlay
-- `public/pcm-processor.js` — Unbundled `AudioWorkletProcessor` (16kHz mono downsampler)
+- `public/pcm-processor.js` — Unbundled `AudioWorkletProcessor` (16kHz mono linear resampler, 512-sample frames)
 - `public/ort/` — Gitignored ONNX Runtime Wasm assets copied by `scripts/copy-ort.mjs`
-- `scripts/copy-ort.mjs` — Copies `onnxruntime-web` Wasm/MJS files into `public/ort/`
+- `public/vad/` — Gitignored Silero VAD v5 ONNX model (`silero_vad_v5.onnx`) copied by `scripts/copy-ort.mjs`
+- `scripts/copy-ort.mjs` — Copies `onnxruntime-web` Wasm/MJS files into `public/ort/` and `silero_vad_v5.onnx` into `public/vad/`
 
 ## Key Conventions & Gotchas
 
