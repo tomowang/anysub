@@ -279,15 +279,19 @@ export default function App() {
       </div>
 
       <footer className={`status-box ${localError || status.state === 'error' ? 'is-error' : ''}`}>
-        <div className="status-text">{displayMessage}</div>
-        {typeof displayProgress === 'number' && (
-          <div className="progress-track">
-            <div
-              className="progress-fill"
-              style={{ width: `${Math.min(100, Math.max(0, displayProgress))}%` }}
-            />
-          </div>
-        )}
+        <div className="status-text" title={displayMessage}>
+          {displayMessage}
+        </div>
+        <div
+          className={`progress-track ${typeof displayProgress === 'number' ? 'is-active' : ''}`}
+        >
+          <div
+            className="progress-fill"
+            style={{
+              width: `${typeof displayProgress === 'number' ? Math.min(100, Math.max(0, displayProgress)) : 0}%`,
+            }}
+          />
+        </div>
       </footer>
     </div>
   );

@@ -109,9 +109,10 @@ async function initWhisper(modelId: WhisperModelId) {
     file?: string;
   }) => {
     if (info.status === 'progress' && typeof info.progress === 'number') {
+      const fileName = info.file?.split('/').pop() ?? 'weights';
       notifyStatus(
         'loading_models',
-        `Downloading Whisper: ${info.file ?? 'weights'} (${Math.round(info.progress)}%)`,
+        `Downloading ${fileName} (${Math.round(info.progress)}%)`,
         Math.round(info.progress),
       );
     }

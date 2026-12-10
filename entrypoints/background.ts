@@ -125,9 +125,7 @@ async function handleStopCapture() {
 
   sendToTab(prevTabId, {
     target: 'content',
-    type: 'STATUS_BANNER',
-    message: '',
-    visible: false,
+    type: 'CLEAR_SUBTITLE',
   });
 
   currentStatus = {
@@ -177,22 +175,6 @@ export default defineBackground(() => {
           tabId: msg.state === 'idle' ? null : currentStatus.tabId,
         };
         broadcastStatus();
-
-        if (msg.state === 'loading_models' || msg.state === 'error') {
-          sendToTab(currentStatus.tabId, {
-            target: 'content',
-            type: 'STATUS_BANNER',
-            message: msg.message,
-            visible: true,
-          });
-        } else {
-          sendToTab(currentStatus.tabId, {
-            target: 'content',
-            type: 'STATUS_BANNER',
-            message: '',
-            visible: false,
-          });
-        }
         return;
       }
       case 'SUBTITLE_RESULT': {

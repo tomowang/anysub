@@ -35,12 +35,6 @@ const OVERLAY_STYLES = `
     line-height: 1.35;
     color: #cbd5e1;
   }
-
-  .anysub-status {
-    font-size: 14px;
-    font-weight: 500;
-    color: #fbbf24;
-  }
 `;
 
 export default defineContentScript({
@@ -49,7 +43,6 @@ export default defineContentScript({
     let boxEl: HTMLDivElement | null = null;
     let translatedEl: HTMLDivElement | null = null;
     let originalEl: HTMLDivElement | null = null;
-    let statusEl: HTMLDivElement | null = null;
     let hideTimer: ReturnType<typeof setTimeout> | null = null;
 
     function ensureOverlay() {
@@ -65,16 +58,13 @@ export default defineContentScript({
       boxEl = document.createElement('div');
       boxEl.className = 'anysub-overlay';
 
-      statusEl = document.createElement('div');
-      statusEl.className = 'anysub-status';
-
       translatedEl = document.createElement('div');
       translatedEl.className = 'anysub-translated';
 
       originalEl = document.createElement('div');
       originalEl.className = 'anysub-original';
 
-      boxEl.append(statusEl, translatedEl, originalEl);
+      boxEl.append(translatedEl, originalEl);
       shadow.append(style, boxEl);
       (document.body ?? document.documentElement).appendChild(host);
     }
@@ -83,32 +73,18 @@ export default defineContentScript({
       const msg = rawMsg as ExtensionMessage | undefined;
       if (!msg || msg.target !== 'content') return;
 
-      if (msg.type === 'STATUS_BANNER') {
-        ensureOverlay();
-        if (!boxEl || !statusEl || !translatedEl || !originalEl) return;
-
+      if (msg.type === 'CLEAR_SUBTITLE') {
         if (hideTimer) {
           clearTimeout(hideTimer);
           hideTimer = null;
         }
-
-        if (msg.visible) {
-          statusEl.textContent = msg.message;
-          statusEl.style.display = 'block';
-          translatedEl.style.display = 'none';
-          originalEl.style.display = 'none';
-          boxEl.style.display = 'block';
-        } else {
-          statusEl.style.display = 'none';
-          if (!translatedEl.textContent) {
-            boxEl.style.display = 'none';
-          }
-        }
+        if (boxEl) boxEl.style.display = 'none';
+        if (translatedEl) translatedEl.textContent = '';
+        if (originalEl) originalEl.textContent = '';
       } else if (msg.type === 'RENDER_SUBTITLE') {
         ensureOverlay();
-        if (!boxEl || !statusEl || !translatedEl || !originalEl) return;
+        if (!boxEl || !translatedEl || !originalEl) return;
 
-        statusEl.style.display = 'none';
         translatedEl.style.display = 'block';
         translatedEl.textContent = msg.translated;
 

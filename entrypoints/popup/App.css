@@ -164,8 +164,11 @@
 }
 
 .status-text {
-  word-break: break-word;
-  line-height: 1.4;
+  height: 18px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .progress-track {
@@ -174,6 +177,12 @@
   border-radius: 999px;
   background: #334155;
   overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.progress-track.is-active {
+  opacity: 1;
 }
 
 .progress-fill {

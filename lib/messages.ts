@@ -103,9 +103,7 @@ export type ExtensionMessage =
     }
   | {
       target: 'content';
-      type: 'STATUS_BANNER';
-      message: string;
-      visible: boolean;
+      type: 'CLEAR_SUBTITLE';
     };
 
 export function getWhisperLanguageName(code: string): string {
