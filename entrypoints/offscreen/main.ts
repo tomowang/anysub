@@ -33,6 +33,7 @@ type ASRPipeline = (
 const MAX_VAD_FRAMES_QUEUED = 200; // ~6.4s safety cap
 const MAX_PENDING_SEGMENTS = 3; // Cap queued sentences to keep live latency low
 const SILENCE_RMS_THRESHOLD = 0.005;
+const AUDIO_LEVEL_INTERVAL_MS = 80;
 
 let vad: SileroVADChunker | null = null;
 let transcriber: ASRPipeline | null = null;
@@ -54,6 +55,9 @@ let isTranscribing = false;
 let isCapturing = false;
 let activeTabId: number | null = null;
 let activeConfig: CaptureConfig | null = null;
+let lastAudioLevelSentAt = 0;
+let peakRmsSinceLastEmit = 0;
+let wasAudioActive = false;
 
 function notifyStatus(state: CaptureState, message: string, progress?: number) {
   const msg: ExtensionMessage = {
@@ -203,6 +207,36 @@ function computeRMS(samples: Float32Array): number {
   return Math.sqrt(sumSq / samples.length);
 }
 
+function emitAudioLevelIfDue(frame: Float32Array) {
+  const rms = computeRMS(frame);
+  if (rms > peakRmsSinceLastEmit) {
+    peakRmsSinceLastEmit = rms;
+  }
+
+  const now = performance.now();
+  if (now - lastAudioLevelSentAt < AUDIO_LEVEL_INTERVAL_MS) return;
+
+  const peak = peakRmsSinceLastEmit;
+  peakRmsSinceLastEmit = 0;
+  lastAudioLevelSentAt = now;
+
+  const level =
+    peak < SILENCE_RMS_THRESHOLD
+      ? 0
+      : Math.min(1, Math.pow((peak - SILENCE_RMS_THRESHOLD) / 0.12, 0.6));
+
+  if ((level > 0 || wasAudioActive) && activeTabId !== null) {
+    wasAudioActive = level > 0;
+    const msg: ExtensionMessage = {
+      target: 'background',
+      type: 'AUDIO_LEVEL',
+      tabId: activeTabId,
+      level,
+    };
+    browser.runtime.sendMessage(msg).catch(() => {});
+  }
+}
+
 function isHallucinationOrEmpty(text: string): boolean {
   const cleaned = text.trim();
   if (!cleaned) return true;
@@ -318,6 +352,9 @@ async function stopCapture(emitIdle = true) {
   isCapturing = false;
   activeTabId = null;
   activeConfig = null;
+  lastAudioLevelSentAt = 0;
+  peakRmsSinceLastEmit = 0;
+  wasAudioActive = false;
   vadFrameQueue = [];
   speechSegmentQueue = [];
   vad?.reset();
@@ -384,6 +421,7 @@ async function startCapture(
 
     workletNode.port.onmessage = (event: MessageEvent<Float32Array>) => {
       if (!isCapturing) return;
+      emitAudioLevelIfDue(event.data);
       vadFrameQueue.push(event.data);
       if (vadFrameQueue.length > MAX_VAD_FRAMES_QUEUED) {
         vadFrameQueue.shift();

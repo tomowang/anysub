@@ -7,6 +7,10 @@ interface SubtitleEntry {
 
 const MAX_HISTORY = 200;
 const AUTO_SCROLL_THRESHOLD_PX = 40;
+const WAVE_BAR_COUNT = 16;
+const WAVE_MIN_HEIGHT_PX = 2;
+const WAVE_MAX_HEIGHT_PX = 16;
+const WAVE_DECAY_INTERVAL_MS = 80;
 
 const OVERLAY_STYLES = `
   *, *::before, *::after {
@@ -36,9 +40,9 @@ const OVERLAY_STYLES = `
   }
 
   .anysub-header {
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    justify-content: space-between;
     gap: 8px;
     padding: 6px 12px;
     background: rgba(15, 23, 42, 0.28);
@@ -54,6 +58,7 @@ const OVERLAY_STYLES = `
   }
 
   .anysub-drag-handle {
+    justify-self: start;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -69,7 +74,37 @@ const OVERLAY_STYLES = `
     opacity: 0.7;
   }
 
+  .anysub-wave {
+    justify-self: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2.5px;
+    height: 18px;
+    pointer-events: none;
+  }
+
+  .anysub-wave-bar {
+    width: 2.5px;
+    height: 2px;
+    border-radius: 999px;
+    background: rgba(226, 232, 240, 0.32);
+    transition: height 80ms ease-out, background-color 140ms ease;
+  }
+
+  .anysub-wave-bar.is-active {
+    background: rgba(56, 189, 248, 0.92);
+  }
+
+  .anysub-placeholder {
+    font-size: 14px;
+    line-height: 1.4;
+    color: rgba(226, 232, 240, 0.7);
+    font-style: italic;
+  }
+
   .anysub-copy-btn {
+    justify-self: end;
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -99,7 +134,8 @@ const OVERLAY_STYLES = `
   .anysub-list {
     max-height: 136px;
     overflow-y: auto;
-    padding: 8px 16px;
+    scrollbar-gutter: stable both-edges;
+    padding: 8px 12px;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -197,10 +233,62 @@ export default defineContentScript({
     let boxEl: HTMLDivElement | null = null;
     let headerEl: HTMLDivElement | null = null;
     let listEl: HTMLDivElement | null = null;
+    let placeholderEl: HTMLDivElement | null = null;
     let copyBtnEl: HTMLButtonElement | null = null;
     let copyFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
+    let waveBars: HTMLSpanElement[] = [];
+    const waveSamples: number[] = new Array<number>(WAVE_BAR_COUNT).fill(0);
+    let waveIdleTimeout: ReturnType<typeof setTimeout> | null = null;
+    let waveDecayInterval: ReturnType<typeof setInterval> | null = null;
     let hasCustomPosition = false;
     const history: SubtitleEntry[] = [];
+
+    function renderWave() {
+      for (let i = 0; i < waveBars.length; i++) {
+        const bar = waveBars[i];
+        const sample = waveSamples[i] ?? 0;
+        if (!bar) continue;
+        const height =
+          WAVE_MIN_HEIGHT_PX +
+          Math.round(sample * (WAVE_MAX_HEIGHT_PX - WAVE_MIN_HEIGHT_PX));
+        bar.style.height = `${height}px`;
+        bar.classList.toggle('is-active', sample > 0.02);
+      }
+    }
+
+    function stopWaveTimers() {
+      if (waveIdleTimeout) {
+        clearTimeout(waveIdleTimeout);
+        waveIdleTimeout = null;
+      }
+      if (waveDecayInterval) {
+        clearInterval(waveDecayInterval);
+        waveDecayInterval = null;
+      }
+    }
+
+    function pushWaveSample(level: number) {
+      const clamped = Math.min(1, Math.max(0, level));
+      waveSamples.shift();
+      waveSamples.push(clamped);
+      renderWave();
+    }
+
+    function startWaveDecay() {
+      if (waveDecayInterval) return;
+      waveDecayInterval = setInterval(() => {
+        pushWaveSample(0);
+        if (waveSamples.every((s) => s === 0)) {
+          stopWaveTimers();
+        }
+      }, WAVE_DECAY_INTERVAL_MS);
+    }
+
+    function resetWave() {
+      stopWaveTimers();
+      waveSamples.fill(0);
+      renderWave();
+    }
 
     function clampPosition(left: number, top: number) {
       if (!boxEl) return;
@@ -300,6 +388,17 @@ export default defineContentScript({
 
       dragHandle.append(grip, title);
 
+      const waveEl = document.createElement('div');
+      waveEl.className = 'anysub-wave';
+      waveEl.setAttribute('aria-hidden', 'true');
+      waveBars = [];
+      for (let i = 0; i < WAVE_BAR_COUNT; i++) {
+        const bar = document.createElement('span');
+        bar.className = 'anysub-wave-bar';
+        waveBars.push(bar);
+        waveEl.appendChild(bar);
+      }
+
       copyBtnEl = document.createElement('button');
       copyBtnEl.type = 'button';
       copyBtnEl.className = 'anysub-copy-btn';
@@ -319,12 +418,16 @@ export default defineContentScript({
         });
       });
 
-      headerEl.append(dragHandle, copyBtnEl);
+      headerEl.append(dragHandle, waveEl, copyBtnEl);
 
       listEl = document.createElement('div');
       listEl.className = 'anysub-list';
       listEl.setAttribute('role', 'log');
       listEl.setAttribute('aria-live', 'polite');
+
+      placeholderEl = document.createElement('div');
+      placeholderEl.className = 'anysub-placeholder';
+      placeholderEl.textContent = 'Listening...';
 
       boxEl.append(headerEl, listEl);
       shadow.append(style, boxEl);
@@ -333,8 +436,19 @@ export default defineContentScript({
       setupDragging(boxEl, headerEl);
     }
 
+    function showPlaceholderIfEmpty() {
+      if (!listEl || !placeholderEl || history.length > 0) return;
+      if (!placeholderEl.parentNode) {
+        listEl.appendChild(placeholderEl);
+      }
+    }
+
     function appendSubtitle(entry: SubtitleEntry) {
       if (!listEl) return;
+
+      if (placeholderEl?.parentNode) {
+        placeholderEl.remove();
+      }
 
       const isNearBottom =
         listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight <=
@@ -380,6 +494,7 @@ export default defineContentScript({
 
       if (msg.type === 'CLEAR_SUBTITLE') {
         history.length = 0;
+        resetWave();
         if (listEl) listEl.replaceChildren();
         if (boxEl) boxEl.style.display = 'none';
         if (copyFeedbackTimer) {
@@ -387,6 +502,27 @@ export default defineContentScript({
           copyFeedbackTimer = null;
         }
         setCopyButtonState(false);
+      } else if (msg.type === 'AUDIO_LEVEL') {
+        if (msg.level > 0) {
+          ensureOverlay();
+          if (boxEl && boxEl.style.display !== 'flex') {
+            boxEl.style.display = 'flex';
+            showPlaceholderIfEmpty();
+          }
+          stopWaveTimers();
+          pushWaveSample(msg.level);
+          waveIdleTimeout = setTimeout(() => {
+            waveIdleTimeout = null;
+            startWaveDecay();
+          }, 180);
+        } else if (boxEl) {
+          if (waveIdleTimeout) {
+            clearTimeout(waveIdleTimeout);
+            waveIdleTimeout = null;
+          }
+          pushWaveSample(0);
+          startWaveDecay();
+        }
       } else if (msg.type === 'RENDER_SUBTITLE') {
         ensureOverlay();
         if (!boxEl || !listEl) return;

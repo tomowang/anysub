@@ -198,6 +198,14 @@ export default defineBackground(() => {
         });
         return;
       }
+      case 'AUDIO_LEVEL': {
+        sendToTab(msg.tabId, {
+          target: 'content',
+          type: 'AUDIO_LEVEL',
+          level: msg.level,
+        });
+        return;
+      }
     }
   });
 });

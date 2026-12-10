@@ -98,6 +98,12 @@ export type ExtensionMessage =
       message: string;
       progress?: number;
     }
+  | {
+      target: 'background';
+      type: 'AUDIO_LEVEL';
+      tabId: number;
+      level: number;
+    }
   // Background -> Popup
   | {
       target: 'popup';
@@ -110,6 +116,11 @@ export type ExtensionMessage =
       type: 'RENDER_SUBTITLE';
       original: string;
       translated: string;
+    }
+  | {
+      target: 'content';
+      type: 'AUDIO_LEVEL';
+      level: number;
     }
   | {
       target: 'content';
