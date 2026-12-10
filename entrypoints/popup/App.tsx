@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   DEFAULT_OVERLAY_SETTINGS,
   SUPPORTED_LANGUAGES,
+  TOGGLE_OVERLAY_COMMAND,
   type CaptureConfig,
   type ExtensionMessage,
   type OverlaySettings,
@@ -63,6 +64,7 @@ export default function App() {
   const [overlaySettings, setOverlaySettings] = useState<OverlaySettings>(
     DEFAULT_OVERLAY_SETTINGS,
   );
+  const [toggleShortcut, setToggleShortcut] = useState<string>('');
   const [whisperModels, setWhisperModels] = useState<CachedWhisperModel[]>([]);
   const [isLoadingSettings, setIsLoadingSettings] = useState(false);
   const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
@@ -88,6 +90,16 @@ export default function App() {
       setWhisperModels(cachedWhisper);
     } finally {
       setIsLoadingSettings(false);
+    }
+  }, []);
+
+  const refreshShortcuts = useCallback(async () => {
+    try {
+      const commands = await browser.commands.getAll();
+      const cmd = commands.find((c) => c.name === TOGGLE_OVERLAY_COMMAND);
+      setToggleShortcut(cmd?.shortcut ?? '');
+    } catch {
+      setToggleShortcut('');
     }
   }, []);
 
@@ -133,13 +145,14 @@ export default function App() {
     return () => browser.runtime.onMessage.removeListener(listener);
   }, []);
 
-  // Load model inventory when switching to Settings tab
+  // Load model inventory and shortcuts when switching to Settings tab
   useEffect(() => {
     if (activeTab === 'settings') {
       setSettingsNotice(null);
       void refreshModels();
+      void refreshShortcuts();
     }
-  }, [activeTab, refreshModels]);
+  }, [activeTab, refreshModels, refreshShortcuts]);
 
   // Check Chrome Built-in Translator API availability whenever language pair changes
   useEffect(() => {
@@ -257,6 +270,12 @@ export default function App() {
   function handleOpenChromeTranslatorInternals() {
     void browser.tabs.create({
       url: 'chrome://on-device-translation-internals',
+    });
+  }
+
+  function handleOpenChromeShortcuts() {
+    void browser.tabs.create({
+      url: 'chrome://extensions/shortcuts',
     });
   }
 
@@ -504,6 +523,27 @@ export default function App() {
                   }
                 />
               </label>
+            </div>
+          </div>
+
+          <div className="settings-section">
+            <div className="section-header">
+              <h2>Keyboard Shortcuts</h2>
+              <div className="section-actions">
+                <button
+                  className="mini-btn"
+                  onClick={handleOpenChromeShortcuts}
+                >
+                  Customize
+                </button>
+              </div>
+            </div>
+
+            <div className="shortcut-card">
+              <span className="shortcut-label">Show / Hide Subtitles</span>
+              <kbd className={`shortcut-kbd ${toggleShortcut ? '' : 'is-unset'}`}>
+                {toggleShortcut || 'Not set'}
+              </kbd>
             </div>
           </div>
 

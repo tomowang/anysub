@@ -1,5 +1,6 @@
 import {
   DEFAULT_OVERLAY_SETTINGS,
+  TOGGLE_OVERLAY_COMMAND,
   type CaptureConfig,
   type CaptureState,
   type ExtensionMessage,
@@ -200,6 +201,15 @@ async function handleStopCapture() {
 }
 
 export default defineBackground(() => {
+  browser.commands.onCommand.addListener((command) => {
+    if (command !== TOGGLE_OVERLAY_COMMAND) return;
+    if (currentStatus.state === 'idle' || currentStatus.tabId === null) return;
+    sendToTab(currentStatus.tabId, {
+      target: 'content',
+      type: 'TOGGLE_OVERLAY',
+    });
+  });
+
   browser.tabs.onRemoved.addListener((removedTabId) => {
     if (currentStatus.tabId === removedTabId && currentStatus.state !== 'idle') {
       void handleStopCapture();

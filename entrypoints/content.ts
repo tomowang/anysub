@@ -401,8 +401,15 @@ export default defineContentScript({
     let hasCustomPosition = false;
     let hasCustomSize = false;
     let isMinimized = false;
+    let isHiddenByUser = false;
+    let wasNearBottomWhenHidden = true;
+    let savedScrollTopWhenHidden = 0;
     let currentSettings: OverlaySettings = { ...DEFAULT_OVERLAY_SETTINGS };
     const history: SubtitleEntry[] = [];
+
+    function isOverlayVisible(): boolean {
+      return Boolean(boxEl && boxEl.style.display === 'flex');
+    }
 
     function renderWave() {
       for (let i = 0; i < waveBars.length; i++) {
@@ -461,7 +468,7 @@ export default defineContentScript({
     }
 
     function clampBounds() {
-      if (!boxEl || boxEl.style.display === 'none') return;
+      if (!boxEl || !isOverlayVisible()) return;
       if (hasCustomSize && listEl) {
         const rect = boxEl.getBoundingClientRect();
         const maxWidth = Math.max(MIN_OVERLAY_WIDTH_PX, window.innerWidth - 16);
@@ -702,7 +709,7 @@ export default defineContentScript({
       if (!hostEl || !boxEl) return;
 
       const defaultRoot = document.body ?? document.documentElement;
-      const isVisible = boxEl.style.display !== 'none';
+      const isVisible = isOverlayVisible();
       const fsEl = getFullscreenElement();
 
       if (fsEl && isVisible) {
@@ -726,10 +733,41 @@ export default defineContentScript({
 
     function showOverlay() {
       if (!boxEl) return;
-      const wasHidden = boxEl.style.display !== 'flex';
+      const wasHidden = !isOverlayVisible();
       if (wasHidden) {
         boxEl.style.display = 'flex';
         syncFullscreenOverlay();
+        if (listEl) {
+          if (wasNearBottomWhenHidden) {
+            listEl.scrollTop = listEl.scrollHeight;
+          } else {
+            listEl.scrollTop = savedScrollTopWhenHidden;
+          }
+        }
+      }
+    }
+
+    function hideOverlay() {
+      if (!boxEl || !isOverlayVisible()) return;
+      if (listEl) {
+        wasNearBottomWhenHidden =
+          listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight <=
+          AUTO_SCROLL_THRESHOLD_PX;
+        savedScrollTopWhenHidden = listEl.scrollTop;
+      }
+      boxEl.style.display = 'none';
+      syncFullscreenOverlay();
+    }
+
+    function toggleOverlay() {
+      if (isOverlayVisible()) {
+        isHiddenByUser = true;
+        hideOverlay();
+      } else {
+        isHiddenByUser = false;
+        ensureOverlay();
+        showOverlay();
+        showPlaceholderIfEmpty();
       }
     }
 
@@ -893,9 +931,11 @@ export default defineContentScript({
         placeholderEl.remove();
       }
 
-      const isNearBottom =
-        listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight <=
-        AUTO_SCROLL_THRESHOLD_PX;
+      const visible = isOverlayVisible();
+      const isNearBottom = visible
+        ? listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight <=
+          AUTO_SCROLL_THRESHOLD_PX
+        : false;
 
       history.push(entry);
 
@@ -925,11 +965,11 @@ export default defineContentScript({
         listEl.firstElementChild?.remove();
       }
 
-      if (isNearBottom) {
+      if (visible && isNearBottom) {
         listEl.scrollTop = listEl.scrollHeight;
       }
 
-      if (hasCustomPosition && boxEl) {
+      if (visible && hasCustomPosition && boxEl) {
         const rect = boxEl.getBoundingClientRect();
         clampPosition(rect.left, rect.top);
       }
@@ -955,7 +995,12 @@ export default defineContentScript({
 
       if (msg.type === 'APPLY_OVERLAY_SETTINGS') {
         applyOverlaySettings(msg.settings);
+      } else if (msg.type === 'TOGGLE_OVERLAY') {
+        toggleOverlay();
       } else if (msg.type === 'CLEAR_SUBTITLE') {
+        isHiddenByUser = false;
+        wasNearBottomWhenHidden = true;
+        savedScrollTopWhenHidden = 0;
         history.length = 0;
         resetWave();
         setMinimized(false);
@@ -970,7 +1015,7 @@ export default defineContentScript({
       } else if (msg.type === 'AUDIO_LEVEL') {
         if (msg.level > 0) {
           ensureOverlay();
-          if (boxEl && boxEl.style.display !== 'flex') {
+          if (!isHiddenByUser && !isOverlayVisible()) {
             showOverlay();
             showPlaceholderIfEmpty();
           }
@@ -992,7 +1037,9 @@ export default defineContentScript({
         ensureOverlay();
         if (!boxEl || !listEl) return;
 
-        showOverlay();
+        if (!isHiddenByUser) {
+          showOverlay();
+        }
         appendSubtitle({
           original: msg.original,
           translated: msg.translated,
