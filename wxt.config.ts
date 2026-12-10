@@ -12,11 +12,11 @@ export default defineConfig({
       'Real-time local video speech recognition (Whisper) and translation (Chrome Built-in Translator API)',
     permissions: ['tabCapture', 'offscreen', 'activeTab', 'scripting', 'storage'],
     commands: {
-      'toggle-overlay': {
+      'toggle-capture': {
         suggested_key: {
           default: 'Alt+S',
         },
-        description: 'Show or hide the subtitle overlay',
+        description: 'Start or stop live subtitles',
       },
     },
     content_security_policy: {

@@ -1,4 +1,4 @@
-export const TOGGLE_OVERLAY_COMMAND = 'toggle-overlay';
+export const TOGGLE_CAPTURE_COMMAND = 'toggle-capture';
 
 export interface LanguageOption {
   /** BCP-47 language code for Chrome Translator API (e.g. 'es', 'en', 'zh') */
@@ -78,6 +78,11 @@ export type ExtensionMessage =
   | {
       target: 'background';
       type: 'GET_STATUS';
+    }
+  | {
+      target: 'background';
+      type: 'UPDATE_CAPTURE_CONFIG';
+      config: CaptureConfig;
     }
   | {
       target: 'background';
@@ -173,10 +178,6 @@ export type ExtensionMessage =
       target: 'content';
       type: 'APPLY_OVERLAY_SETTINGS';
       settings: OverlaySettings;
-    }
-  | {
-      target: 'content';
-      type: 'TOGGLE_OVERLAY';
     };
 
 export function getWhisperLanguageName(code: string): string {

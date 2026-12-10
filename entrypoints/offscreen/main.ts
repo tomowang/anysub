@@ -236,20 +236,31 @@ async function initTranslator(sourceLang: string, targetLang: string) {
   );
 
   translator?.destroy();
-  translator = await TranslatorAPI.create({
-    sourceLanguage: sourceLang,
-    targetLanguage: targetLang,
-    monitor(m) {
-      m.addEventListener('downloadprogress', (e) => {
-        const pct = Math.round(e.loaded * 100);
-        notifyStatus(
-          'loading_models',
-          `Downloading Translator model (${pct}%)...`,
-          pct,
-        );
-      });
-    },
-  });
+  translator = null;
+  loadedLangPair = null;
+  try {
+    translator = await TranslatorAPI.create({
+      sourceLanguage: sourceLang,
+      targetLanguage: targetLang,
+      monitor(m) {
+        m.addEventListener('downloadprogress', (e) => {
+          const pct = Math.round(e.loaded * 100);
+          notifyStatus(
+            'loading_models',
+            `Downloading Translator model (${pct}%)...`,
+            pct,
+          );
+        });
+      },
+    });
+  } catch (err) {
+    if (availability === 'downloadable') {
+      throw new Error(
+        `Translator pack (${sourceLang} → ${targetLang}) needs to be downloaded first. Open the AnySub popup and click Start once.`,
+      );
+    }
+    throw err;
+  }
   loadedLangPair = pairKey;
 }
 

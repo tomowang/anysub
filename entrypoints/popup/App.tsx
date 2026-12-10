@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   DEFAULT_OVERLAY_SETTINGS,
   SUPPORTED_LANGUAGES,
-  TOGGLE_OVERLAY_COMMAND,
+  TOGGLE_CAPTURE_COMMAND,
   isChineseScriptPair,
   toMultilingualModel,
   type CaptureConfig,
@@ -134,7 +134,7 @@ export default function App() {
   const refreshShortcuts = useCallback(async () => {
     try {
       const commands = await browser.commands.getAll();
-      const cmd = commands.find((c) => c.name === TOGGLE_OVERLAY_COMMAND);
+      const cmd = commands.find((c) => c.name === TOGGLE_CAPTURE_COMMAND);
       setToggleShortcut(cmd?.shortcut ?? '');
     } catch {
       setToggleShortcut('');
@@ -234,11 +234,58 @@ export default function App() {
   const isRunning =
     status.state === 'capturing' || status.state === 'loading_models' || isStarting;
 
+  const syncCaptureConfig = useCallback((config: CaptureConfig) => {
+    const msg: ExtensionMessage = {
+      target: 'background',
+      type: 'UPDATE_CAPTURE_CONFIG',
+      config,
+    };
+    browser.runtime.sendMessage(msg).catch(() => {});
+  }, []);
+
   function handleSourceLangChange(nextLang: string) {
+    const nextModelId =
+      nextLang === 'en' ? modelId : toMultilingualModel(modelId);
     setSourceLang(nextLang);
-    if (nextLang !== 'en') {
-      setModelId((prev) => toMultilingualModel(prev));
+    if (nextModelId !== modelId) {
+      setModelId(nextModelId);
     }
+    syncCaptureConfig({
+      sourceLang: nextLang,
+      targetLang,
+      modelId: nextModelId,
+      quantization,
+    });
+  }
+
+  function handleTargetLangChange(nextLang: string) {
+    setTargetLang(nextLang);
+    syncCaptureConfig({
+      sourceLang,
+      targetLang: nextLang,
+      modelId,
+      quantization,
+    });
+  }
+
+  function handleModelChange(nextModelId: WhisperModelId) {
+    setModelId(nextModelId);
+    syncCaptureConfig({
+      sourceLang,
+      targetLang,
+      modelId: nextModelId,
+      quantization,
+    });
+  }
+
+  function handleQuantizationChange(nextQuantization: WhisperQuantization) {
+    setQuantization(nextQuantization);
+    syncCaptureConfig({
+      sourceLang,
+      targetLang,
+      modelId,
+      quantization: nextQuantization,
+    });
   }
 
   async function handleStart() {
@@ -452,7 +499,7 @@ export default function App() {
               <select
                 value={targetLang}
                 disabled={isRunning}
-                onChange={(e) => setTargetLang(e.target.value)}
+                onChange={(e) => handleTargetLangChange(e.target.value)}
               >
                 {SUPPORTED_LANGUAGES.map((lang) => (
                   <option key={lang.code} value={lang.code}>
@@ -467,7 +514,9 @@ export default function App() {
               <select
                 value={modelId}
                 disabled={isRunning}
-                onChange={(e) => setModelId(e.target.value as WhisperModelId)}
+                onChange={(e) =>
+                  handleModelChange(e.target.value as WhisperModelId)
+                }
               >
                 {sourceLang === 'en' ? (
                   <>
@@ -512,7 +561,7 @@ export default function App() {
                     disabled={isRunning}
                     title={opt.hint}
                     className={`segmented-btn ${quantization === opt.value ? 'is-active' : ''}`}
-                    onClick={() => setQuantization(opt.value)}
+                    onClick={() => handleQuantizationChange(opt.value)}
                   >
                     {opt.label}
                   </button>
@@ -656,7 +705,7 @@ export default function App() {
             </div>
 
             <div className="shortcut-card">
-              <span className="shortcut-label">Show / Hide Subtitles</span>
+              <span className="shortcut-label">Start / Stop Subtitles</span>
               <kbd className={`shortcut-kbd ${toggleShortcut ? '' : 'is-unset'}`}>
                 {toggleShortcut || 'Not set'}
               </kbd>

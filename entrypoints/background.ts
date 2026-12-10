@@ -1,14 +1,29 @@
 import {
   DEFAULT_OVERLAY_SETTINGS,
-  TOGGLE_OVERLAY_COMMAND,
+  SUPPORTED_LANGUAGES,
+  TOGGLE_CAPTURE_COMMAND,
+  toMultilingualModel,
   type CaptureConfig,
   type CaptureState,
   type ExtensionMessage,
   type OverlaySettings,
   type StatusPayload,
+  type WhisperModelId,
+  type WhisperQuantization,
 } from '@/lib/messages';
 
 const OVERLAY_SETTINGS_STORAGE_KEY = 'overlaySettings';
+const CAPTURE_CONFIG_STORAGE_KEY = 'captureConfig';
+
+const VALID_LANG_CODES = new Set(SUPPORTED_LANGUAGES.map((l) => l.code));
+const VALID_MODEL_IDS = new Set<WhisperModelId>([
+  'onnx-community/whisper-tiny',
+  'onnx-community/whisper-tiny.en',
+  'onnx-community/whisper-base',
+  'onnx-community/whisper-base.en',
+  'onnx-community/whisper-small',
+  'onnx-community/whisper-small.en',
+]);
 
 const DEFAULT_CONFIG: CaptureConfig = {
   sourceLang: 'en',
@@ -25,6 +40,46 @@ let currentStatus: StatusPayload = {
 };
 
 let overlaySettings: OverlaySettings = { ...DEFAULT_OVERLAY_SETTINGS };
+let hasLiveConfigUpdate = false;
+let captureRequestSeq = 0;
+
+function sanitizeCaptureConfig(raw: unknown): CaptureConfig {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_CONFIG };
+  const input = raw as Partial<CaptureConfig>;
+  const sourceLang =
+    typeof input.sourceLang === 'string' && VALID_LANG_CODES.has(input.sourceLang)
+      ? input.sourceLang
+      : DEFAULT_CONFIG.sourceLang;
+  const targetLang =
+    typeof input.targetLang === 'string' && VALID_LANG_CODES.has(input.targetLang)
+      ? input.targetLang
+      : DEFAULT_CONFIG.targetLang;
+  const rawModelId =
+    typeof input.modelId === 'string' &&
+    VALID_MODEL_IDS.has(input.modelId as WhisperModelId)
+      ? (input.modelId as WhisperModelId)
+      : DEFAULT_CONFIG.modelId;
+  const modelId =
+    sourceLang === 'en' ? rawModelId : toMultilingualModel(rawModelId);
+  const quantization: WhisperQuantization =
+    input.quantization === 'auto' ||
+    input.quantization === 'quantized' ||
+    input.quantization === 'fp32'
+      ? input.quantization
+      : DEFAULT_CONFIG.quantization;
+  return { sourceLang, targetLang, modelId, quantization };
+}
+
+function saveCaptureConfig(config: CaptureConfig) {
+  hasLiveConfigUpdate = true;
+  currentStatus = {
+    ...currentStatus,
+    config,
+  };
+  void browser.storage.local
+    .set({ [CAPTURE_CONFIG_STORAGE_KEY]: config })
+    .catch(() => {});
+}
 
 function sanitizeOverlaySettings(raw: unknown): OverlaySettings {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_OVERLAY_SETTINGS };
@@ -46,10 +101,16 @@ function sanitizeOverlaySettings(raw: unknown): OverlaySettings {
   return { displayMode, fontSize, opacity };
 }
 
-const settingsReady = browser.storage.local
-  .get(OVERLAY_SETTINGS_STORAGE_KEY)
+const storageReady = browser.storage.local
+  .get([OVERLAY_SETTINGS_STORAGE_KEY, CAPTURE_CONFIG_STORAGE_KEY])
   .then((res) => {
     overlaySettings = sanitizeOverlaySettings(res[OVERLAY_SETTINGS_STORAGE_KEY]);
+    if (!hasLiveConfigUpdate && res[CAPTURE_CONFIG_STORAGE_KEY]) {
+      currentStatus = {
+        ...currentStatus,
+        config: sanitizeCaptureConfig(res[CAPTURE_CONFIG_STORAGE_KEY]),
+      };
+    }
   })
   .catch(() => {});
 
@@ -123,40 +184,59 @@ function sendToTab(tabId: number | null, msg: ExtensionMessage) {
   });
 }
 
-async function handleStartCapture(tabId: number, config: CaptureConfig) {
+async function handleStartCapture(
+  tabId: number,
+  configOverride?: CaptureConfig,
+) {
+  const seq = ++captureRequestSeq;
+
+  // Request tabCapture streamId immediately before any await so keyboard
+  // shortcut / activeTab user activation stays valid in MV3.
+  const streamIdPromise = new Promise<string>((resolve, reject) => {
+    browser.tabCapture.getMediaStreamId({ targetTabId: tabId }, (id) => {
+      if (browser.runtime.lastError || !id) {
+        reject(
+          new Error(
+            browser.runtime.lastError?.message ??
+              'Failed to get tab media stream ID',
+          ),
+        );
+        return;
+      }
+      resolve(id);
+    });
+  });
+  streamIdPromise.catch(() => {});
+
+  if (configOverride) {
+    saveCaptureConfig(sanitizeCaptureConfig(configOverride));
+  }
+
   currentStatus = {
     state: 'loading_models',
     tabId,
-    config,
+    config: currentStatus.config,
     message: 'Starting audio capture...',
     device: undefined,
   };
   broadcastStatus();
 
   try {
-    await settingsReady;
+    await storageReady;
+    if (seq !== captureRequestSeq) return;
+
+    const config = currentStatus.config;
     sendToTab(tabId, {
       target: 'content',
       type: 'APPLY_OVERLAY_SETTINGS',
       settings: overlaySettings,
     });
 
-    await ensureOffscreenDocument();
-
-    const streamId = await new Promise<string>((resolve, reject) => {
-      browser.tabCapture.getMediaStreamId({ targetTabId: tabId }, (id) => {
-        if (browser.runtime.lastError || !id) {
-          reject(
-            new Error(
-              browser.runtime.lastError?.message ??
-                'Failed to get tab media stream ID',
-            ),
-          );
-          return;
-        }
-        resolve(id);
-      });
-    });
+    const [streamId] = await Promise.all([
+      streamIdPromise,
+      ensureOffscreenDocument(),
+    ]);
+    if (seq !== captureRequestSeq) return;
 
     const startMsg: ExtensionMessage = {
       target: 'offscreen',
@@ -167,11 +247,13 @@ async function handleStartCapture(tabId: number, config: CaptureConfig) {
     };
     await browser.runtime.sendMessage(startMsg);
   } catch (err) {
+    if (seq !== captureRequestSeq) return;
     const message =
       err instanceof Error ? err.message : 'Failed to start capture';
     currentStatus = {
       ...currentStatus,
       state: 'error',
+      tabId: null,
       message,
     };
     broadcastStatus();
@@ -179,6 +261,7 @@ async function handleStartCapture(tabId: number, config: CaptureConfig) {
 }
 
 async function handleStopCapture() {
+  captureRequestSeq += 1;
   const prevTabId = currentStatus.tabId;
 
   const stopMsg: ExtensionMessage = {
@@ -204,13 +287,29 @@ async function handleStopCapture() {
 }
 
 export default defineBackground(() => {
-  browser.commands.onCommand.addListener((command) => {
-    if (command !== TOGGLE_OVERLAY_COMMAND) return;
-    if (currentStatus.state === 'idle' || currentStatus.tabId === null) return;
-    sendToTab(currentStatus.tabId, {
-      target: 'content',
-      type: 'TOGGLE_OVERLAY',
-    });
+  browser.commands.onCommand.addListener((command, tab) => {
+    if (command !== TOGGLE_CAPTURE_COMMAND) return;
+    if (
+      currentStatus.state === 'capturing' ||
+      currentStatus.state === 'loading_models'
+    ) {
+      void handleStopCapture();
+      return;
+    }
+
+    if (typeof tab?.id === 'number') {
+      void handleStartCapture(tab.id);
+      return;
+    }
+
+    void browser.tabs
+      .query({ active: true, currentWindow: true })
+      .then(([activeTab]) => {
+        if (typeof activeTab?.id === 'number') {
+          void handleStartCapture(activeTab.id);
+        }
+      })
+      .catch(() => {});
   });
 
   browser.tabs.onRemoved.addListener((removedTabId) => {
@@ -225,11 +324,18 @@ export default defineBackground(() => {
 
     switch (msg.type) {
       case 'GET_STATUS': {
-        sendResponse(currentStatus);
+        void storageReady.then(() => {
+          sendResponse(currentStatus);
+        });
+        return true;
+      }
+      case 'UPDATE_CAPTURE_CONFIG': {
+        saveCaptureConfig(sanitizeCaptureConfig(msg.config));
+        sendResponse(currentStatus.config);
         return;
       }
       case 'GET_OVERLAY_SETTINGS': {
-        void settingsReady.then(() => {
+        void storageReady.then(() => {
           sendResponse(overlaySettings);
         });
         return true;
