@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   SUPPORTED_LANGUAGES,
   type CaptureConfig,
@@ -6,7 +6,15 @@ import {
   type StatusPayload,
   type WhisperModelId,
 } from '@/lib/messages';
+import {
+  deleteCachedWhisperModel,
+  formatBytes,
+  listCachedWhisperModels,
+  type CachedWhisperModel,
+} from '@/lib/models';
 import './App.css';
+
+type PopupTab = 'translate' | 'settings';
 
 type ApiStatus =
   | 'checking'
@@ -24,14 +32,16 @@ const MODEL_OPTIONS: Array<{ id: WhisperModelId; label: string }> = [
 ];
 
 export default function App() {
-  const [sourceLang, setSourceLang] = useState('es');
+  const [activeTab, setActiveTab] = useState<PopupTab>('translate');
+
+  const [sourceLang, setSourceLang] = useState('en');
   const [targetLang, setTargetLang] = useState('zh');
   const [modelId, setModelId] = useState<WhisperModelId>('onnx-community/whisper-base');
 
   const [status, setStatus] = useState<StatusPayload>({
     state: 'idle',
     tabId: null,
-    config: { sourceLang: 'es', targetLang: 'zh', modelId: 'onnx-community/whisper-base' },
+    config: { sourceLang: 'en', targetLang: 'zh', modelId: 'onnx-community/whisper-base' },
     message: 'Ready',
   });
 
@@ -39,6 +49,22 @@ export default function App() {
   const [localError, setLocalError] = useState<string | null>(null);
   const [prewarmProgress, setPrewarmProgress] = useState<number | null>(null);
   const [isStarting, setIsStarting] = useState(false);
+
+  // Settings tab state
+  const [whisperModels, setWhisperModels] = useState<CachedWhisperModel[]>([]);
+  const [isLoadingSettings, setIsLoadingSettings] = useState(false);
+  const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  const refreshModels = useCallback(async () => {
+    setIsLoadingSettings(true);
+    try {
+      const cachedWhisper = await listCachedWhisperModels();
+      setWhisperModels(cachedWhisper);
+    } finally {
+      setIsLoadingSettings(false);
+    }
+  }, []);
 
   // Sync initial status from background and listen for updates
   useEffect(() => {
@@ -67,6 +93,14 @@ export default function App() {
     browser.runtime.onMessage.addListener(listener);
     return () => browser.runtime.onMessage.removeListener(listener);
   }, []);
+
+  // Load model inventory when switching to Settings tab
+  useEffect(() => {
+    if (activeTab === 'settings') {
+      setSettingsNotice(null);
+      void refreshModels();
+    }
+  }, [activeTab, refreshModels]);
 
   // Check Chrome Built-in Translator API availability whenever language pair changes
   useEffect(() => {
@@ -181,6 +215,42 @@ export default function App() {
     await browser.runtime.sendMessage(msg);
   }
 
+  function handleOpenChromeTranslatorInternals() {
+    void browser.tabs.create({
+      url: 'chrome://on-device-translation-internals',
+    });
+  }
+
+  async function handleDeleteWhisper(
+    model: CachedWhisperModel,
+    isReload: boolean,
+  ) {
+    const key = `wh-${model.modelId}`;
+    setBusyKey(key);
+    setSettingsNotice(null);
+    try {
+      await deleteCachedWhisperModel(model.modelId);
+      const resetMsg: ExtensionMessage = {
+        target: 'background',
+        type: 'RESET_OFFSCREEN_MODELS',
+        scope: 'whisper',
+      };
+      await browser.runtime.sendMessage(resetMsg).catch(() => {});
+      setSettingsNotice(
+        isReload
+          ? `Cleared ${model.label}; it will re-download on next Start.`
+          : `Deleted cached ${model.label}.`,
+      );
+      await refreshModels();
+    } catch (err) {
+      setSettingsNotice(
+        err instanceof Error ? err.message : 'Failed to clear Whisper cache.',
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
   const displayMessage =
     localError ??
     (prewarmProgress !== null
@@ -195,6 +265,11 @@ export default function App() {
     apiStatus !== 'unavailable' &&
     apiStatus !== 'checking';
 
+  const totalWhisperBytes = whisperModels.reduce(
+    (sum, m) => sum + m.sizeBytes,
+    0,
+  );
+
   return (
     <div className="popup-root">
       <header className="popup-header">
@@ -205,94 +280,197 @@ export default function App() {
         <p className="subtitle">Local Whisper + Chrome Built-in Translator</p>
       </header>
 
-      <section className="controls">
-        <label className="field">
-          <span>Video Audio Language</span>
-          <select
-            value={sourceLang}
-            disabled={isRunning}
-            onChange={(e) => setSourceLang(e.target.value)}
-          >
-            {SUPPORTED_LANGUAGES.map((lang) => (
-              <option key={lang.code} value={lang.code}>
-                {lang.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="field">
-          <span>Subtitle Translation Language</span>
-          <select
-            value={targetLang}
-            disabled={isRunning}
-            onChange={(e) => setTargetLang(e.target.value)}
-          >
-            {SUPPORTED_LANGUAGES.map((lang) => (
-              <option key={lang.code} value={lang.code}>
-                {lang.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="field">
-          <span>Whisper Model (Local)</span>
-          <select
-            value={modelId}
-            disabled={isRunning}
-            onChange={(e) => setModelId(e.target.value as WhisperModelId)}
-          >
-            {MODEL_OPTIONS.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </section>
-
-      <div className={`api-pill api-${apiStatus}`}>
-        {apiStatus === 'checking' && 'Checking Chrome Translator API...'}
-        {apiStatus === 'same_lang' && 'Transcription only (same source & target)'}
-        {apiStatus === 'available' && 'Chrome Translator ready (offline)'}
-        {apiStatus === 'downloadable' && 'Translator pack will download on Start'}
-        {apiStatus === 'downloading' && 'Translator pack downloading...'}
-        {apiStatus === 'unavailable' && 'Language pair unavailable in Chrome Translator'}
-        {apiStatus === 'missing' && 'Chrome Translator API not found (needs Chrome 138+)'}
-      </div>
-
-      <div className="actions">
-        {!isRunning ? (
-          <button
-            className="btn btn-primary"
-            disabled={!canStart}
-            onClick={handleStart}
-          >
-            Start Live Subtitles
-          </button>
-        ) : (
-          <button className="btn btn-danger" onClick={handleStop}>
-            Stop
-          </button>
-        )}
-      </div>
-
-      <footer className={`status-box ${localError || status.state === 'error' ? 'is-error' : ''}`}>
-        <div className="status-text" title={displayMessage}>
-          {displayMessage}
-        </div>
-        <div
-          className={`progress-track ${typeof displayProgress === 'number' ? 'is-active' : ''}`}
+      <nav className="tab-bar" role="tablist">
+        <button
+          role="tab"
+          aria-selected={activeTab === 'translate'}
+          className={`tab-btn ${activeTab === 'translate' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('translate')}
         >
-          <div
-            className="progress-fill"
-            style={{
-              width: `${typeof displayProgress === 'number' ? Math.min(100, Math.max(0, displayProgress)) : 0}%`,
-            }}
-          />
+          Translate
+        </button>
+        <button
+          role="tab"
+          aria-selected={activeTab === 'settings'}
+          className={`tab-btn ${activeTab === 'settings' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('settings')}
+        >
+          Settings
+        </button>
+      </nav>
+
+      {activeTab === 'translate' ? (
+        <div className="tab-panel">
+          <section className="controls">
+            <label className="field">
+              <span>Video Audio Language</span>
+              <select
+                value={sourceLang}
+                disabled={isRunning}
+                onChange={(e) => setSourceLang(e.target.value)}
+              >
+                {SUPPORTED_LANGUAGES.map((lang) => (
+                  <option key={lang.code} value={lang.code}>
+                    {lang.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="field">
+              <span>Subtitle Translation Language</span>
+              <select
+                value={targetLang}
+                disabled={isRunning}
+                onChange={(e) => setTargetLang(e.target.value)}
+              >
+                {SUPPORTED_LANGUAGES.map((lang) => (
+                  <option key={lang.code} value={lang.code}>
+                    {lang.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="field">
+              <span>Whisper Model (Local)</span>
+              <select
+                value={modelId}
+                disabled={isRunning}
+                onChange={(e) => setModelId(e.target.value as WhisperModelId)}
+              >
+                {MODEL_OPTIONS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </section>
+
+          <div className={`api-pill api-${apiStatus}`}>
+            {apiStatus === 'checking' && 'Checking Chrome Translator API...'}
+            {apiStatus === 'same_lang' && 'Transcription only (same source & target)'}
+            {apiStatus === 'available' && 'Chrome Translator ready (offline)'}
+            {apiStatus === 'downloadable' && 'Translator pack will download on Start'}
+            {apiStatus === 'downloading' && 'Translator pack downloading...'}
+            {apiStatus === 'unavailable' && 'Language pair unavailable in Chrome Translator'}
+            {apiStatus === 'missing' && 'Chrome Translator API not found (needs Chrome 138+)'}
+          </div>
+
+          <div className="actions">
+            {!isRunning ? (
+              <button
+                className="btn btn-primary"
+                disabled={!canStart}
+                onClick={handleStart}
+              >
+                Start Live Subtitles
+              </button>
+            ) : (
+              <button className="btn btn-danger" onClick={handleStop}>
+                Stop
+              </button>
+            )}
+          </div>
+
+          <footer
+            className={`status-box ${localError || status.state === 'error' ? 'is-error' : ''}`}
+          >
+            <div className="status-text" title={displayMessage}>
+              {displayMessage}
+            </div>
+            <div
+              className={`progress-track ${typeof displayProgress === 'number' ? 'is-active' : ''}`}
+            >
+              <div
+                className="progress-fill"
+                style={{
+                  width: `${typeof displayProgress === 'number' ? Math.min(100, Math.max(0, displayProgress)) : 0}%`,
+                }}
+              />
+            </div>
+          </footer>
         </div>
-      </footer>
+      ) : (
+        <div className="tab-panel settings-panel">
+          <div className="settings-section">
+            <div className="section-header">
+              <h2>Chrome Translator Packs</h2>
+            </div>
+            <button
+              className="btn btn-secondary"
+              onClick={handleOpenChromeTranslatorInternals}
+            >
+              Manage Chrome Translator Packs
+            </button>
+            <p className="hint-text">
+              Opens chrome://on-device-translation-internals to view installed
+              packs, install, or uninstall them.
+            </p>
+          </div>
+
+          <div className="settings-section">
+            <div className="section-header">
+              <h2>Whisper Cache ({formatBytes(totalWhisperBytes)})</h2>
+              <div className="section-actions">
+                <button
+                  className="mini-btn"
+                  disabled={isLoadingSettings}
+                  onClick={() => void refreshModels()}
+                >
+                  Refresh
+                </button>
+              </div>
+            </div>
+
+            {isLoadingSettings ? (
+              <div className="empty-state">Calculating cache size...</div>
+            ) : whisperModels.length === 0 ? (
+              <div className="empty-state">No Whisper models cached yet.</div>
+            ) : (
+              <ul className="model-list">
+                {whisperModels.map((model) => {
+                  const key = `wh-${model.modelId}`;
+                  const busy = busyKey === key;
+                  return (
+                    <li key={model.modelId} className="model-item">
+                      <div className="model-meta">
+                        <span className="model-name">{model.label}</span>
+                        <span className="model-sub">
+                          {formatBytes(model.sizeBytes)} · {model.fileCount} files
+                        </span>
+                      </div>
+                      <div className="model-actions">
+                        <button
+                          className="mini-btn"
+                          disabled={busy || isRunning}
+                          onClick={() => void handleDeleteWhisper(model, true)}
+                        >
+                          {busy ? '...' : 'Reload'}
+                        </button>
+                        <button
+                          className="mini-btn mini-btn-danger"
+                          disabled={busy || isRunning}
+                          onClick={() => void handleDeleteWhisper(model, false)}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          {settingsNotice && (
+            <div className="settings-notice" title={settingsNotice}>
+              {settingsNotice}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

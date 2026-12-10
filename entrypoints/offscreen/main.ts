@@ -414,5 +414,15 @@ browser.runtime.onMessage.addListener((rawMsg: unknown) => {
     void startCapture(msg.streamId, msg.tabId, msg.config);
   } else if (msg.type === 'STOP_CAPTURE') {
     void stopCapture(true);
+  } else if (msg.type === 'RESET_MODELS') {
+    if (msg.scope === 'translator' || msg.scope === 'all') {
+      translator?.destroy();
+      translator = null;
+      loadedLangPair = null;
+    }
+    if (msg.scope === 'whisper' || msg.scope === 'all') {
+      transcriber = null;
+      loadedModelId = null;
+    }
   }
 });

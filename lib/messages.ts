@@ -7,8 +7,8 @@ export interface LanguageOption {
 }
 
 export const SUPPORTED_LANGUAGES: LanguageOption[] = [
-  { code: 'es', whisperName: 'spanish', label: 'Spanish (Español)' },
   { code: 'en', whisperName: 'english', label: 'English' },
+  { code: 'es', whisperName: 'spanish', label: 'Spanish (Español)' },
   { code: 'zh', whisperName: 'chinese', label: 'Chinese (中文)' },
   { code: 'ja', whisperName: 'japanese', label: 'Japanese (日本語)' },
   { code: 'ko', whisperName: 'korean', label: 'Korean (한국어)' },
@@ -61,6 +61,11 @@ export type ExtensionMessage =
       target: 'background';
       type: 'STOP_CAPTURE_REQUEST';
     }
+  | {
+      target: 'background';
+      type: 'RESET_OFFSCREEN_MODELS';
+      scope: 'translator' | 'whisper' | 'all';
+    }
   // Background -> Offscreen
   | {
       target: 'offscreen';
@@ -72,6 +77,11 @@ export type ExtensionMessage =
   | {
       target: 'offscreen';
       type: 'STOP_CAPTURE';
+    }
+  | {
+      target: 'offscreen';
+      type: 'RESET_MODELS';
+      scope: 'translator' | 'whisper' | 'all';
     }
   // Offscreen -> Background (to relay to Content Script & Popup)
   | {

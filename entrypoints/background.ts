@@ -6,7 +6,7 @@ import type {
 } from '@/lib/messages';
 
 const DEFAULT_CONFIG: CaptureConfig = {
-  sourceLang: 'es',
+  sourceLang: 'en',
   targetLang: 'zh',
   modelId: 'onnx-community/whisper-base',
 };
@@ -164,6 +164,18 @@ export default defineBackground(() => {
         void handleStopCapture().then(() => {
           sendResponse({ ok: true });
         });
+        return true;
+      }
+      case 'RESET_OFFSCREEN_MODELS': {
+        const resetMsg: ExtensionMessage = {
+          target: 'offscreen',
+          type: 'RESET_MODELS',
+          scope: msg.scope,
+        };
+        void browser.runtime
+          .sendMessage(resetMsg)
+          .catch(() => {})
+          .finally(() => sendResponse({ ok: true }));
         return true;
       }
       case 'OFFSCREEN_STATUS': {

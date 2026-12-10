@@ -12,8 +12,9 @@
 }
 
 body {
-  width: 340px;
-  min-height: 360px;
+  width: 356px;
+  height: 468px;
+  overflow: hidden;
   background: #0f172a;
   color: #f8fafc;
 }
