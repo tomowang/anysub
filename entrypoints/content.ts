@@ -356,7 +356,7 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 const HOST_RESET_CSS =
-  'position: fixed; inset: 0; width: 0; height: 0; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; pointer-events: none;';
+  'position: fixed !important; inset: 0 !important; width: 0 !important; height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; overflow: visible !important; pointer-events: none !important; z-index: 2147483647 !important;';
 
 const NON_CONTAINER_FULLSCREEN_TAGS = new Set([
   'VIDEO',
@@ -659,8 +659,15 @@ export default defineContentScript({
       copyBtnEl.classList.toggle('is-copied', copied);
     }
 
+    function getDefaultMountRoot(): Element | null {
+      return document.documentElement ?? document.body;
+    }
+
     function mountHost(target: Element) {
-      if (!hostEl || hostEl.parentElement === target) return;
+      if (!hostEl) return;
+      if (hostEl.parentElement === target && target.lastElementChild === hostEl) {
+        return;
+      }
       const savedScrollTop = listEl?.scrollTop ?? 0;
       target.appendChild(hostEl);
       if (listEl) {
@@ -684,20 +691,28 @@ export default defineContentScript({
       }
     }
 
-    function promoteToTopLayer(): boolean {
+    function promoteToTopLayer(forceRepromote = false): boolean {
       if (!hostEl || typeof hostEl.showPopover !== 'function') return false;
-      const defaultRoot = document.body ?? document.documentElement;
+      const defaultRoot = getDefaultMountRoot();
       if (!defaultRoot) return false;
       mountHost(defaultRoot);
       if (!hostEl.isConnected) return false;
+      const savedScrollTop = listEl?.scrollTop ?? 0;
       try {
         if (hostEl.getAttribute('popover') !== 'manual') {
           hostEl.setAttribute('popover', 'manual');
         }
-        if (hostEl.matches(':popover-open')) {
+        const isOpen = hostEl.matches(':popover-open');
+        if (isOpen && !forceRepromote) {
+          return true;
+        }
+        if (isOpen) {
           hostEl.hidePopover();
         }
         hostEl.showPopover();
+        if (listEl) {
+          listEl.scrollTop = savedScrollTop;
+        }
         return true;
       } catch {
         dismissTopLayer();
@@ -705,19 +720,24 @@ export default defineContentScript({
       }
     }
 
-    function syncFullscreenOverlay() {
+    function syncOverlayLayer(forceRepromote = false) {
       if (!hostEl || !boxEl) return;
 
-      const defaultRoot = document.body ?? document.documentElement;
+      const defaultRoot = getDefaultMountRoot();
       const isVisible = isOverlayVisible();
       const fsEl = getFullscreenElement();
 
-      if (fsEl && isVisible) {
-        // Promote via Top Layer Popover API so overlay renders above <video>,
-        // <iframe>, Shadow DOM players, and container <div> fullscreen targets.
-        const promoted = promoteToTopLayer();
-        if (!promoted && canReparentInto(fsEl)) {
-          mountHost(fsEl);
+      if (isVisible) {
+        // Always promote via Top Layer Popover API while visible so the overlay
+        // renders above all page z-index stacking contexts, modals, and
+        // fullscreen elements (<video>, <iframe>, Shadow DOM players, <div>).
+        const promoted = promoteToTopLayer(forceRepromote);
+        if (!promoted) {
+          if (fsEl && canReparentInto(fsEl)) {
+            mountHost(fsEl);
+          } else if (defaultRoot) {
+            mountHost(defaultRoot);
+          }
         }
       } else {
         dismissTopLayer();
@@ -736,7 +756,7 @@ export default defineContentScript({
       const wasHidden = !isOverlayVisible();
       if (wasHidden) {
         boxEl.style.display = 'flex';
-        syncFullscreenOverlay();
+        syncOverlayLayer(true);
         if (listEl) {
           if (wasNearBottomWhenHidden) {
             listEl.scrollTop = listEl.scrollHeight;
@@ -756,7 +776,7 @@ export default defineContentScript({
         savedScrollTopWhenHidden = listEl.scrollTop;
       }
       boxEl.style.display = 'none';
-      syncFullscreenOverlay();
+      syncOverlayLayer();
     }
 
     function toggleOverlay() {
@@ -909,7 +929,10 @@ export default defineContentScript({
 
       boxEl.append(headerEl, listEl, resizeHandleEl);
       shadow.append(style, boxEl);
-      (document.body ?? document.documentElement).appendChild(host);
+      const mountRoot = getDefaultMountRoot();
+      if (mountRoot) {
+        mountRoot.appendChild(host);
+      }
 
       applyOverlaySettings(currentSettings);
       setMinimized(isMinimized);
@@ -975,8 +998,19 @@ export default defineContentScript({
       }
     }
 
-    document.addEventListener('fullscreenchange', syncFullscreenOverlay);
-    document.addEventListener('webkitfullscreenchange', syncFullscreenOverlay);
+    const handleFullscreenChange = () => syncOverlayLayer(true);
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+    document.addEventListener(
+      'toggle',
+      (e: Event) => {
+        if (!hostEl || e.target === hostEl || !isOverlayVisible()) return;
+        if ('newState' in e && (e as { newState?: string }).newState === 'open') {
+          promoteToTopLayer(true);
+        }
+      },
+      true,
+    );
 
     const getSettingsMsg: ExtensionMessage = {
       target: 'background',
@@ -1006,7 +1040,7 @@ export default defineContentScript({
         setMinimized(false);
         if (listEl) listEl.replaceChildren();
         if (boxEl) boxEl.style.display = 'none';
-        syncFullscreenOverlay();
+        syncOverlayLayer();
         if (copyFeedbackTimer) {
           clearTimeout(copyFeedbackTimer);
           copyFeedbackTimer = null;
