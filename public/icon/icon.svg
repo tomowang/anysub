@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#1E293B" />
+    </linearGradient>
+    <radialGradient id="glowGrad" cx="50%" cy="38%" r="52%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.28" />
+      <stop offset="65%" stop-color="#38BDF8" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="waveGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34D399" />
+      <stop offset="55%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+    <linearGradient id="borderGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.45" />
+      <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.25" />
+      <stop offset="100%" stop-color="#94A3B8" stop-opacity="0.15" />
+    </linearGradient>
+  </defs>
+
+  <!-- App tile -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bgGrad)" />
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#glowGrad)" />
+  <rect
+    x="5"
+    y="5"
+    width="118"
+    height="118"
+    rx="27"
+    fill="none"
+    stroke="url(#borderGrad)"
+    stroke-width="2"
+  />
+
+  <!-- Live speech waveform (5 symmetric rounded bars) -->
+  <g fill="url(#waveGrad)">
+    <rect x="27" y="36" width="10" height="20" rx="5" />
+    <rect x="43" y="28" width="10" height="36" rx="5" />
+    <rect x="59" y="21" width="10" height="50" rx="5" />
+    <rect x="75" y="28" width="10" height="36" rx="5" />
+    <rect x="91" y="36" width="10" height="20" rx="5" />
+  </g>
+
+  <!-- Bilingual subtitle bars -->
+  <rect x="24" y="81" width="80" height="11" rx="5.5" fill="#F8FAFC" />
+  <rect x="36" y="98" width="56" height="9" rx="4.5" fill="#38BDF8" fill-opacity="0.9" />
+</svg>
