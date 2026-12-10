@@ -11,7 +11,8 @@ export interface LanguageOption {
 export const SUPPORTED_LANGUAGES: LanguageOption[] = [
   { code: 'en', whisperName: 'english', label: 'English' },
   { code: 'es', whisperName: 'spanish', label: 'Spanish (Español)' },
-  { code: 'zh', whisperName: 'chinese', label: 'Chinese (中文)' },
+  { code: 'zh', whisperName: 'chinese', label: 'Chinese (Simplified · 简体中文)' },
+  { code: 'zh-Hant', whisperName: 'chinese', label: 'Chinese (Traditional · 繁體中文)' },
   { code: 'ja', whisperName: 'japanese', label: 'Japanese (日本語)' },
   { code: 'ko', whisperName: 'korean', label: 'Korean (한국어)' },
   { code: 'fr', whisperName: 'french', label: 'French (Français)' },
@@ -181,6 +182,16 @@ export type ExtensionMessage =
 export function getWhisperLanguageName(code: string): string {
   return (
     SUPPORTED_LANGUAGES.find((l) => l.code === code)?.whisperName ?? 'english'
+  );
+}
+
+export function isChineseScriptPair(
+  sourceLang: string,
+  targetLang: string,
+): boolean {
+  return (
+    (sourceLang === 'zh' && targetLang === 'zh-Hant') ||
+    (sourceLang === 'zh-Hant' && targetLang === 'zh')
   );
 }
 

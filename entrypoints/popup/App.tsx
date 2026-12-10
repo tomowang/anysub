@@ -3,6 +3,7 @@ import {
   DEFAULT_OVERLAY_SETTINGS,
   SUPPORTED_LANGUAGES,
   TOGGLE_OVERLAY_COMMAND,
+  isChineseScriptPair,
   toMultilingualModel,
   type CaptureConfig,
   type ExtensionMessage,
@@ -26,6 +27,7 @@ type ApiStatus =
   | 'checking'
   | 'missing'
   | 'same_lang'
+  | 'local_convert'
   | 'available'
   | 'downloadable'
   | 'downloading'
@@ -201,6 +203,11 @@ export default function App() {
       return;
     }
 
+    if (isChineseScriptPair(sourceLang, targetLang)) {
+      setApiStatus('local_convert');
+      return;
+    }
+
     const TranslatorAPI = window.Translator;
     if (!TranslatorAPI) {
       setApiStatus('missing');
@@ -240,7 +247,7 @@ export default function App() {
 
     try {
       // 1. Pre-warm / download Chrome Translator language pack inside user gesture
-      if (sourceLang !== targetLang) {
+      if (sourceLang !== targetLang && !isChineseScriptPair(sourceLang, targetLang)) {
         const TranslatorAPI = window.Translator;
         if (!TranslatorAPI) {
           throw new Error(
@@ -517,6 +524,7 @@ export default function App() {
           <div className={`api-pill api-${apiStatus}`}>
             {apiStatus === 'checking' && 'Checking Chrome Translator API...'}
             {apiStatus === 'same_lang' && 'Transcription only (same source & target)'}
+            {apiStatus === 'local_convert' && 'Local Chinese script conversion ready (offline)'}
             {apiStatus === 'available' && 'Chrome Translator ready (offline)'}
             {apiStatus === 'downloadable' && 'Translator pack will download on Start'}
             {apiStatus === 'downloading' && 'Translator pack downloading...'}

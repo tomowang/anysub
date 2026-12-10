@@ -151,7 +151,8 @@
 }
 
 .api-available,
-.api-same_lang {
+.api-same_lang,
+.api-local_convert {
   border-color: rgba(16, 185, 129, 0.4);
   color: #6ee7b7;
 }

@@ -1,6 +1,7 @@
 import { pipeline, env } from '@huggingface/transformers';
 import {
   getWhisperLanguageName,
+  isChineseScriptPair,
   isEnglishOnlyModel,
   type CaptureConfig,
   type CaptureState,
@@ -9,6 +10,7 @@ import {
   type WhisperModelId,
   type WhisperQuantization,
 } from '@/lib/messages';
+import { normalizeChineseScript } from '@/lib/chinese';
 import { SileroVADChunker } from '@/lib/vad';
 
 const ORT_WASM_PATHS = new URL(
@@ -200,7 +202,7 @@ async function initWhisper(
 }
 
 async function initTranslator(sourceLang: string, targetLang: string) {
-  if (sourceLang === targetLang) {
+  if (sourceLang === targetLang || isChineseScriptPair(sourceLang, targetLang)) {
     translator?.destroy();
     translator = null;
     loadedLangPair = null;
@@ -374,13 +376,17 @@ async function drainSpeechQueue() {
 
       const asrRaw = await transcriber(segment, asrOptions);
 
-      const originalText =
+      const rawText =
         (Array.isArray(asrRaw) ? asrRaw[0]?.text : asrRaw.text)?.trim() ?? '';
 
-      if (isHallucinationOrEmpty(originalText)) continue;
+      if (isHallucinationOrEmpty(rawText)) continue;
+
+      const originalText = normalizeChineseScript(rawText, config.sourceLang);
 
       let translatedText = originalText;
-      if (translator && config.sourceLang !== config.targetLang) {
+      if (isChineseScriptPair(config.sourceLang, config.targetLang)) {
+        translatedText = normalizeChineseScript(originalText, config.targetLang);
+      } else if (translator && config.sourceLang !== config.targetLang) {
         translatedText = (await translator.translate(originalText)).trim();
       }
 
