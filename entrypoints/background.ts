@@ -1,9 +1,13 @@
-import type {
-  CaptureConfig,
-  CaptureState,
-  ExtensionMessage,
-  StatusPayload,
+import {
+  DEFAULT_OVERLAY_SETTINGS,
+  type CaptureConfig,
+  type CaptureState,
+  type ExtensionMessage,
+  type OverlaySettings,
+  type StatusPayload,
 } from '@/lib/messages';
+
+const OVERLAY_SETTINGS_STORAGE_KEY = 'overlaySettings';
 
 const DEFAULT_CONFIG: CaptureConfig = {
   sourceLang: 'en',
@@ -17,6 +21,56 @@ let currentStatus: StatusPayload = {
   config: DEFAULT_CONFIG,
   message: 'Ready',
 };
+
+let overlaySettings: OverlaySettings = { ...DEFAULT_OVERLAY_SETTINGS };
+
+function sanitizeOverlaySettings(raw: unknown): OverlaySettings {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_OVERLAY_SETTINGS };
+  const input = raw as Partial<OverlaySettings>;
+  const displayMode =
+    input.displayMode === 'bilingual' ||
+    input.displayMode === 'translated' ||
+    input.displayMode === 'original'
+      ? input.displayMode
+      : DEFAULT_OVERLAY_SETTINGS.displayMode;
+  const fontSize =
+    typeof input.fontSize === 'number' && Number.isFinite(input.fontSize)
+      ? Math.min(32, Math.max(14, Math.round(input.fontSize)))
+      : DEFAULT_OVERLAY_SETTINGS.fontSize;
+  const opacity =
+    typeof input.opacity === 'number' && Number.isFinite(input.opacity)
+      ? Math.min(0.95, Math.max(0.2, Math.round(input.opacity * 100) / 100))
+      : DEFAULT_OVERLAY_SETTINGS.opacity;
+  return { displayMode, fontSize, opacity };
+}
+
+const settingsReady = browser.storage.local
+  .get(OVERLAY_SETTINGS_STORAGE_KEY)
+  .then((res) => {
+    overlaySettings = sanitizeOverlaySettings(res[OVERLAY_SETTINGS_STORAGE_KEY]);
+  })
+  .catch(() => {});
+
+function broadcastOverlaySettings(senderTabId?: number) {
+  const contentMsg: ExtensionMessage = {
+    target: 'content',
+    type: 'APPLY_OVERLAY_SETTINGS',
+    settings: overlaySettings,
+  };
+  if (currentStatus.tabId !== null) {
+    sendToTab(currentStatus.tabId, contentMsg);
+  }
+  if (typeof senderTabId === 'number' && senderTabId !== currentStatus.tabId) {
+    sendToTab(senderTabId, contentMsg);
+  }
+
+  const popupMsg: ExtensionMessage = {
+    target: 'popup',
+    type: 'OVERLAY_SETTINGS_UPDATE',
+    settings: overlaySettings,
+  };
+  browser.runtime.sendMessage(popupMsg).catch(() => {});
+}
 
 async function ensureOffscreenDocument(): Promise<void> {
   const existingContexts = await browser.runtime.getContexts({
@@ -77,6 +131,13 @@ async function handleStartCapture(tabId: number, config: CaptureConfig) {
   broadcastStatus();
 
   try {
+    await settingsReady;
+    sendToTab(tabId, {
+      target: 'content',
+      type: 'APPLY_OVERLAY_SETTINGS',
+      settings: overlaySettings,
+    });
+
     await ensureOffscreenDocument();
 
     const streamId = await new Promise<string>((resolve, reject) => {
@@ -145,13 +206,28 @@ export default defineBackground(() => {
     }
   });
 
-  browser.runtime.onMessage.addListener((rawMsg: unknown, _sender, sendResponse) => {
+  browser.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => {
     const msg = rawMsg as ExtensionMessage | undefined;
     if (!msg || msg.target !== 'background') return;
 
     switch (msg.type) {
       case 'GET_STATUS': {
         sendResponse(currentStatus);
+        return;
+      }
+      case 'GET_OVERLAY_SETTINGS': {
+        void settingsReady.then(() => {
+          sendResponse(overlaySettings);
+        });
+        return true;
+      }
+      case 'UPDATE_OVERLAY_SETTINGS': {
+        overlaySettings = sanitizeOverlaySettings(msg.settings);
+        void browser.storage.local
+          .set({ [OVERLAY_SETTINGS_STORAGE_KEY]: overlaySettings })
+          .catch(() => {});
+        broadcastOverlaySettings(sender.tab?.id);
+        sendResponse(overlaySettings);
         return;
       }
       case 'START_CAPTURE_REQUEST': {

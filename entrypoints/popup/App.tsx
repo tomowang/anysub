@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  DEFAULT_OVERLAY_SETTINGS,
   SUPPORTED_LANGUAGES,
   type CaptureConfig,
   type ExtensionMessage,
+  type OverlaySettings,
   type StatusPayload,
+  type SubtitleDisplayMode,
   type WhisperModelId,
 } from '@/lib/messages';
 import {
@@ -31,6 +34,12 @@ const MODEL_OPTIONS: Array<{ id: WhisperModelId; label: string }> = [
   { id: 'onnx-community/whisper-small', label: 'Whisper Small (~250MB, best accuracy)' },
 ];
 
+const DISPLAY_MODE_OPTIONS: Array<{ mode: SubtitleDisplayMode; label: string }> = [
+  { mode: 'bilingual', label: 'Bilingual' },
+  { mode: 'translated', label: 'Translated' },
+  { mode: 'original', label: 'Original' },
+];
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<PopupTab>('translate');
 
@@ -51,10 +60,26 @@ export default function App() {
   const [isStarting, setIsStarting] = useState(false);
 
   // Settings tab state
+  const [overlaySettings, setOverlaySettings] = useState<OverlaySettings>(
+    DEFAULT_OVERLAY_SETTINGS,
+  );
   const [whisperModels, setWhisperModels] = useState<CachedWhisperModel[]>([]);
   const [isLoadingSettings, setIsLoadingSettings] = useState(false);
   const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  const updateOverlaySettings = useCallback((patch: Partial<OverlaySettings>) => {
+    setOverlaySettings((prev) => {
+      const next: OverlaySettings = { ...prev, ...patch };
+      const msg: ExtensionMessage = {
+        target: 'background',
+        type: 'UPDATE_OVERLAY_SETTINGS',
+        settings: next,
+      };
+      browser.runtime.sendMessage(msg).catch(() => {});
+      return next;
+    });
+  }, []);
 
   const refreshModels = useCallback(async () => {
     setIsLoadingSettings(true);
@@ -84,10 +109,24 @@ export default function App() {
       })
       .catch(() => {});
 
+    const getSettingsMsg: ExtensionMessage = {
+      target: 'background',
+      type: 'GET_OVERLAY_SETTINGS',
+    };
+    browser.runtime
+      .sendMessage(getSettingsMsg)
+      .then((res: OverlaySettings | undefined) => {
+        if (res) setOverlaySettings(res);
+      })
+      .catch(() => {});
+
     const listener = (rawMsg: unknown) => {
       const msg = rawMsg as ExtensionMessage | undefined;
-      if (msg?.target === 'popup' && msg.type === 'STATUS_UPDATE') {
+      if (msg?.target !== 'popup') return;
+      if (msg.type === 'STATUS_UPDATE') {
         setStatus(msg.status);
+      } else if (msg.type === 'OVERLAY_SETTINGS_UPDATE') {
+        setOverlaySettings(msg.settings);
       }
     };
     browser.runtime.onMessage.addListener(listener);
@@ -394,6 +433,80 @@ export default function App() {
         </div>
       ) : (
         <div className="tab-panel settings-panel">
+          <div className="settings-section">
+            <div className="section-header">
+              <h2>Overlay Appearance</h2>
+              <div className="section-actions">
+                <button
+                  className="mini-btn"
+                  onClick={() => updateOverlaySettings(DEFAULT_OVERLAY_SETTINGS)}
+                >
+                  Reset
+                </button>
+              </div>
+            </div>
+
+            <div className="appearance-card">
+              <div className="appearance-row">
+                <div className="appearance-label">
+                  <span>Display Mode</span>
+                </div>
+                <div className="segmented-control" role="radiogroup" aria-label="Subtitle display mode">
+                  {DISPLAY_MODE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.mode}
+                      type="button"
+                      role="radio"
+                      aria-checked={overlaySettings.displayMode === opt.mode}
+                      className={`segmented-btn ${overlaySettings.displayMode === opt.mode ? 'is-active' : ''}`}
+                      onClick={() => updateOverlaySettings({ displayMode: opt.mode })}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className="appearance-row">
+                <div className="appearance-label">
+                  <span>Font Size</span>
+                  <span className="appearance-value">{overlaySettings.fontSize}px</span>
+                </div>
+                <input
+                  type="range"
+                  className="range-slider"
+                  min={14}
+                  max={32}
+                  step={1}
+                  value={overlaySettings.fontSize}
+                  onChange={(e) =>
+                    updateOverlaySettings({ fontSize: Number(e.target.value) })
+                  }
+                />
+              </label>
+
+              <label className="appearance-row">
+                <div className="appearance-label">
+                  <span>Background Opacity</span>
+                  <span className="appearance-value">
+                    {Math.round(overlaySettings.opacity * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  className="range-slider"
+                  min={20}
+                  max={95}
+                  step={5}
+                  value={Math.round(overlaySettings.opacity * 100)}
+                  onChange={(e) =>
+                    updateOverlaySettings({ opacity: Number(e.target.value) / 100 })
+                  }
+                />
+              </label>
+            </div>
+          </div>
+
           <div className="settings-section">
             <div className="section-header">
               <h2>Chrome Translator Packs</h2>

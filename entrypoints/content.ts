@@ -1,4 +1,9 @@
-import type { ExtensionMessage } from '@/lib/messages';
+import {
+  DEFAULT_OVERLAY_SETTINGS,
+  type ExtensionMessage,
+  type OverlaySettings,
+  type SubtitleDisplayMode,
+} from '@/lib/messages';
 
 interface SubtitleEntry {
   original: string;
@@ -11,6 +16,20 @@ const WAVE_BAR_COUNT = 16;
 const WAVE_MIN_HEIGHT_PX = 2;
 const WAVE_MAX_HEIGHT_PX = 16;
 const WAVE_DECAY_INTERVAL_MS = 80;
+const MIN_OVERLAY_WIDTH_PX = 340;
+const MIN_LIST_HEIGHT_PX = 64;
+
+const DISPLAY_MODE_CYCLE: SubtitleDisplayMode[] = [
+  'bilingual',
+  'translated',
+  'original',
+];
+
+const DISPLAY_MODE_BADGE: Record<SubtitleDisplayMode, { label: string; title: string }> = {
+  bilingual: { label: 'Bi', title: 'Display mode: Bilingual (click to switch)' },
+  translated: { label: 'Tr', title: 'Display mode: Translated only (click to switch)' },
+  original: { label: 'Orig', title: 'Display mode: Original only (click to switch)' },
+};
 
 const OVERLAY_STYLES = `
   *, *::before, *::after {
@@ -25,8 +44,9 @@ const OVERLAY_STYLES = `
     z-index: 2147483647;
     width: min(680px, 84vw);
     max-width: 90vw;
+    min-width: ${MIN_OVERLAY_WIDTH_PX}px;
     border-radius: 12px;
-    background: rgba(15, 23, 42, 0.56);
+    background: rgba(15, 23, 42, var(--anysub-bg-opacity, 0.56));
     border: 1px solid rgba(255, 255, 255, 0.14);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
@@ -39,12 +59,21 @@ const OVERLAY_STYLES = `
     overflow: hidden;
   }
 
+  .anysub-overlay.is-minimized .anysub-list,
+  .anysub-overlay.is-minimized .anysub-resize-handle {
+    display: none;
+  }
+
+  .anysub-overlay.is-minimized .anysub-header {
+    border-bottom: none;
+  }
+
   .anysub-header {
     display: grid;
-    grid-template-columns: 1fr auto 1fr;
+    grid-template-columns: auto 1fr auto;
     align-items: center;
     gap: 8px;
-    padding: 6px 12px;
+    padding: 6px 10px 6px 12px;
     background: rgba(15, 23, 42, 0.28);
     border-bottom: 1px solid rgba(255, 255, 255, 0.1);
     cursor: grab;
@@ -66,6 +95,7 @@ const OVERLAY_STYLES = `
     font-weight: 500;
     color: rgba(226, 232, 240, 0.85);
     letter-spacing: 0.02em;
+    white-space: nowrap;
   }
 
   .anysub-grip {
@@ -82,6 +112,7 @@ const OVERLAY_STYLES = `
     gap: 2.5px;
     height: 18px;
     pointer-events: none;
+    overflow: hidden;
   }
 
   .anysub-wave-bar {
@@ -103,39 +134,80 @@ const OVERLAY_STYLES = `
     font-style: italic;
   }
 
-  .anysub-copy-btn {
+  .anysub-actions {
     justify-self: end;
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 3px 9px;
-    border-radius: 6px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    background: rgba(255, 255, 255, 0.12);
-    color: #f8fafc;
-    font-family: inherit;
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1.2;
-    cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease;
+    gap: 4px;
   }
 
-  .anysub-copy-btn:hover {
+  .anysub-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.1);
+    color: #f8fafc;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+
+  .anysub-btn:hover {
     background: rgba(255, 255, 255, 0.22);
     border-color: rgba(255, 255, 255, 0.3);
   }
 
-  .anysub-copy-btn.is-copied {
+  .anysub-btn.is-copied {
     background: rgba(16, 185, 129, 0.35);
     border-color: rgba(16, 185, 129, 0.6);
   }
 
+  .anysub-btn-mode {
+    min-width: 34px;
+    color: #7dd3fc;
+    border-color: rgba(56, 189, 248, 0.35);
+    background: rgba(56, 189, 248, 0.14);
+  }
+
+  .anysub-btn-mode:hover {
+    background: rgba(56, 189, 248, 0.26);
+    border-color: rgba(56, 189, 248, 0.55);
+  }
+
+  .anysub-btn-icon {
+    min-width: 22px;
+    padding: 0 5px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .anysub-btn-danger {
+    color: #fecaca;
+    border-color: rgba(239, 68, 68, 0.4);
+    background: rgba(239, 68, 68, 0.2);
+  }
+
+  .anysub-btn-danger:hover {
+    background: rgba(239, 68, 68, 0.42);
+    border-color: rgba(239, 68, 68, 0.68);
+    color: #ffffff;
+  }
+
   .anysub-list {
     max-height: 136px;
+    min-height: ${MIN_LIST_HEIGHT_PX}px;
     overflow-y: auto;
     scrollbar-gutter: stable both-edges;
-    padding: 8px 12px;
+    padding: 8px 14px 12px;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -179,7 +251,7 @@ const OVERLAY_STYLES = `
   }
 
   .anysub-translated {
-    font-size: 20px;
+    font-size: var(--anysub-font-size, 20px);
     font-weight: 600;
     line-height: 1.4;
     color: #f8fafc;
@@ -189,21 +261,77 @@ const OVERLAY_STYLES = `
 
   .anysub-original {
     margin-top: 3px;
-    font-size: 14px;
+    font-size: calc(var(--anysub-font-size, 20px) * 0.72);
     line-height: 1.35;
     color: #e2e8f0;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
     word-break: break-word;
   }
+
+  .anysub-overlay[data-mode="translated"] .anysub-original {
+    display: none;
+  }
+
+  .anysub-overlay[data-mode="original"] .anysub-translated:not(.is-same-lang) {
+    display: none;
+  }
+
+  .anysub-overlay[data-mode="original"] .anysub-original {
+    margin-top: 0;
+    font-size: var(--anysub-font-size, 20px);
+    font-weight: 600;
+    line-height: 1.4;
+    color: #f8fafc;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  }
+
+  .anysub-resize-handle {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 16px;
+    height: 16px;
+    cursor: nwse-resize;
+    touch-action: none;
+    opacity: 0.55;
+    transition: opacity 0.15s ease;
+  }
+
+  .anysub-resize-handle:hover,
+  .anysub-resize-handle.is-resizing {
+    opacity: 1;
+  }
+
+  .anysub-resize-handle::after {
+    content: '';
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    width: 8px;
+    height: 8px;
+    background: linear-gradient(
+      135deg,
+      transparent 0 42%,
+      rgba(226, 232, 240, 0.75) 42% 54%,
+      transparent 54% 72%,
+      rgba(226, 232, 240, 0.75) 72% 84%,
+      transparent 84%
+    );
+  }
 `;
 
-function formatEntriesForCopy(entries: SubtitleEntry[]): string {
+function formatEntriesForCopy(
+  entries: SubtitleEntry[],
+  mode: SubtitleDisplayMode,
+): string {
   return entries
-    .map((entry) =>
-      entry.original && entry.original !== entry.translated
+    .map((entry) => {
+      if (mode === 'translated') return entry.translated;
+      if (mode === 'original') return entry.original || entry.translated;
+      return entry.original && entry.original !== entry.translated
         ? `${entry.translated}\n${entry.original}`
-        : entry.translated,
-    )
+        : entry.translated;
+    })
     .join('\n\n');
 }
 
@@ -261,13 +389,19 @@ export default defineContentScript({
     let headerEl: HTMLDivElement | null = null;
     let listEl: HTMLDivElement | null = null;
     let placeholderEl: HTMLDivElement | null = null;
+    let modeBtnEl: HTMLButtonElement | null = null;
     let copyBtnEl: HTMLButtonElement | null = null;
+    let minimizeBtnEl: HTMLButtonElement | null = null;
+    let resizeHandleEl: HTMLDivElement | null = null;
     let copyFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
     let waveBars: HTMLSpanElement[] = [];
     const waveSamples: number[] = new Array<number>(WAVE_BAR_COUNT).fill(0);
     let waveIdleTimeout: ReturnType<typeof setTimeout> | null = null;
     let waveDecayInterval: ReturnType<typeof setInterval> | null = null;
     let hasCustomPosition = false;
+    let hasCustomSize = false;
+    let isMinimized = false;
+    let currentSettings: OverlaySettings = { ...DEFAULT_OVERLAY_SETTINGS };
     const history: SubtitleEntry[] = [];
 
     function renderWave() {
@@ -326,6 +460,73 @@ export default defineContentScript({
       boxEl.style.top = `${Math.min(Math.max(0, top), maxTop)}px`;
     }
 
+    function clampBounds() {
+      if (!boxEl || boxEl.style.display === 'none') return;
+      if (hasCustomSize && listEl) {
+        const rect = boxEl.getBoundingClientRect();
+        const maxWidth = Math.max(MIN_OVERLAY_WIDTH_PX, window.innerWidth - 16);
+        if (rect.width > maxWidth) {
+          boxEl.style.width = `${maxWidth}px`;
+        }
+        const headerHeight = headerEl?.getBoundingClientRect().height ?? 34;
+        const maxListHeight = Math.max(
+          MIN_LIST_HEIGHT_PX,
+          window.innerHeight - headerHeight - 16,
+        );
+        const currentListHeight = listEl.getBoundingClientRect().height;
+        if (currentListHeight > maxListHeight) {
+          listEl.style.height = `${maxListHeight}px`;
+          listEl.style.maxHeight = `${maxListHeight}px`;
+        }
+      }
+      if (hasCustomPosition) {
+        const rect = boxEl.getBoundingClientRect();
+        clampPosition(rect.left, rect.top);
+      }
+    }
+
+    function applyOverlaySettings(settings: OverlaySettings) {
+      currentSettings = settings;
+      if (boxEl) {
+        boxEl.dataset.mode = settings.displayMode;
+        boxEl.style.setProperty('--anysub-font-size', `${settings.fontSize}px`);
+        boxEl.style.setProperty('--anysub-bg-opacity', String(settings.opacity));
+      }
+      if (modeBtnEl) {
+        const badge = DISPLAY_MODE_BADGE[settings.displayMode];
+        modeBtnEl.textContent = badge.label;
+        modeBtnEl.title = badge.title;
+        modeBtnEl.setAttribute('aria-label', badge.title);
+      }
+    }
+
+    function setMinimized(minimized: boolean) {
+      isMinimized = minimized;
+      if (boxEl) {
+        boxEl.classList.toggle('is-minimized', minimized);
+      }
+      if (minimizeBtnEl) {
+        minimizeBtnEl.textContent = minimized ? '+' : '−';
+        const label = minimized ? 'Expand subtitles' : 'Minimize subtitles';
+        minimizeBtnEl.title = label;
+        minimizeBtnEl.setAttribute('aria-label', label);
+      }
+      if (!minimized) {
+        clampBounds();
+      }
+    }
+
+    function lockBoxPosition(box: HTMLDivElement) {
+      const rect = box.getBoundingClientRect();
+      box.style.left = `${rect.left}px`;
+      box.style.top = `${rect.top}px`;
+      box.style.bottom = 'auto';
+      box.style.right = 'auto';
+      box.style.transform = 'none';
+      hasCustomPosition = true;
+      return rect;
+    }
+
     function setupDragging(box: HTMLDivElement, header: HTMLDivElement) {
       let dragging = false;
       let activePointerId: number | null = null;
@@ -338,13 +539,7 @@ export default defineContentScript({
         if (target?.closest('button')) return;
 
         e.preventDefault();
-        const rect = box.getBoundingClientRect();
-        box.style.left = `${rect.left}px`;
-        box.style.top = `${rect.top}px`;
-        box.style.bottom = 'auto';
-        box.style.right = 'auto';
-        box.style.transform = 'none';
-        hasCustomPosition = true;
+        const rect = lockBoxPosition(box);
 
         dragging = true;
         activePointerId = e.pointerId;
@@ -372,11 +567,83 @@ export default defineContentScript({
       header.addEventListener('pointerup', endDrag);
       header.addEventListener('pointercancel', endDrag);
 
-      window.addEventListener('resize', () => {
-        if (!hasCustomPosition || box.style.display === 'none') return;
-        const rect = box.getBoundingClientRect();
-        clampPosition(rect.left, rect.top);
+      window.addEventListener('resize', clampBounds);
+    }
+
+    function setupResizing(
+      box: HTMLDivElement,
+      list: HTMLDivElement,
+      handle: HTMLDivElement,
+    ) {
+      let resizing = false;
+      let activePointerId: number | null = null;
+      let startX = 0;
+      let startY = 0;
+      let startWidth = 0;
+      let startListHeight = 0;
+      let boxLeft = 0;
+      let boxTop = 0;
+      let headerHeight = 34;
+
+      handle.addEventListener('pointerdown', (e: PointerEvent) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        const boxRect = lockBoxPosition(box);
+        boxLeft = boxRect.left;
+        boxTop = boxRect.top;
+        headerHeight = headerEl?.getBoundingClientRect().height ?? 34;
+        startX = e.clientX;
+        startY = e.clientY;
+        startWidth = boxRect.width;
+        startListHeight = list.getBoundingClientRect().height;
+
+        resizing = true;
+        hasCustomSize = true;
+        activePointerId = e.pointerId;
+        handle.classList.add('is-resizing');
+        handle.setPointerCapture(e.pointerId);
       });
+
+      handle.addEventListener('pointermove', (e: PointerEvent) => {
+        if (!resizing || e.pointerId !== activePointerId) return;
+        const maxWidth = Math.max(
+          MIN_OVERLAY_WIDTH_PX,
+          window.innerWidth - boxLeft - 8,
+        );
+        const maxListHeight = Math.max(
+          MIN_LIST_HEIGHT_PX,
+          window.innerHeight - boxTop - headerHeight - 8,
+        );
+
+        const nextWidth = Math.min(
+          maxWidth,
+          Math.max(MIN_OVERLAY_WIDTH_PX, startWidth + (e.clientX - startX)),
+        );
+        const nextListHeight = Math.min(
+          maxListHeight,
+          Math.max(MIN_LIST_HEIGHT_PX, startListHeight + (e.clientY - startY)),
+        );
+
+        box.style.width = `${Math.round(nextWidth)}px`;
+        box.style.maxWidth = 'none';
+        list.style.height = `${Math.round(nextListHeight)}px`;
+        list.style.maxHeight = `${Math.round(nextListHeight)}px`;
+      });
+
+      const endResize = (e: PointerEvent) => {
+        if (!resizing || e.pointerId !== activePointerId) return;
+        resizing = false;
+        activePointerId = null;
+        handle.classList.remove('is-resizing');
+        if (handle.hasPointerCapture(e.pointerId)) {
+          handle.releasePointerCapture(e.pointerId);
+        }
+      };
+
+      handle.addEventListener('pointerup', endResize);
+      handle.addEventListener('pointercancel', endResize);
     }
 
     function setCopyButtonState(copied: boolean) {
@@ -452,12 +719,8 @@ export default defineContentScript({
         }
       }
 
-      if (hasCustomPosition && isVisible) {
-        requestAnimationFrame(() => {
-          if (!boxEl || boxEl.style.display === 'none') return;
-          const rect = boxEl.getBoundingClientRect();
-          clampPosition(rect.left, rect.top);
-        });
+      if ((hasCustomPosition || hasCustomSize) && isVisible) {
+        requestAnimationFrame(clampBounds);
       }
     }
 
@@ -513,14 +776,38 @@ export default defineContentScript({
         waveEl.appendChild(bar);
       }
 
+      const actionsEl = document.createElement('div');
+      actionsEl.className = 'anysub-actions';
+
+      modeBtnEl = document.createElement('button');
+      modeBtnEl.type = 'button';
+      modeBtnEl.className = 'anysub-btn anysub-btn-mode';
+      modeBtnEl.addEventListener('click', () => {
+        const idx = DISPLAY_MODE_CYCLE.indexOf(currentSettings.displayMode);
+        const nextMode =
+          DISPLAY_MODE_CYCLE[(idx + 1) % DISPLAY_MODE_CYCLE.length] ??
+          'bilingual';
+        const nextSettings: OverlaySettings = {
+          ...currentSettings,
+          displayMode: nextMode,
+        };
+        applyOverlaySettings(nextSettings);
+        const msg: ExtensionMessage = {
+          target: 'background',
+          type: 'UPDATE_OVERLAY_SETTINGS',
+          settings: nextSettings,
+        };
+        browser.runtime.sendMessage(msg).catch(() => {});
+      });
+
       copyBtnEl = document.createElement('button');
       copyBtnEl.type = 'button';
-      copyBtnEl.className = 'anysub-copy-btn';
+      copyBtnEl.className = 'anysub-btn';
       copyBtnEl.setAttribute('aria-label', 'Copy subtitles');
       copyBtnEl.title = 'Copy all subtitles';
       copyBtnEl.textContent = 'Copy';
       copyBtnEl.addEventListener('click', () => {
-        const text = formatEntriesForCopy(history);
+        const text = formatEntriesForCopy(history, currentSettings.displayMode);
         void copyText(text).then((ok) => {
           if (!ok) return;
           setCopyButtonState(true);
@@ -532,7 +819,41 @@ export default defineContentScript({
         });
       });
 
-      headerEl.append(dragHandle, waveEl, copyBtnEl);
+      const clearBtnEl = document.createElement('button');
+      clearBtnEl.type = 'button';
+      clearBtnEl.className = 'anysub-btn';
+      clearBtnEl.setAttribute('aria-label', 'Clear subtitles');
+      clearBtnEl.title = 'Clear subtitle history';
+      clearBtnEl.textContent = 'Clear';
+      clearBtnEl.addEventListener('click', () => {
+        history.length = 0;
+        if (listEl) listEl.replaceChildren();
+        showPlaceholderIfEmpty();
+      });
+
+      minimizeBtnEl = document.createElement('button');
+      minimizeBtnEl.type = 'button';
+      minimizeBtnEl.className = 'anysub-btn anysub-btn-icon';
+      minimizeBtnEl.addEventListener('click', () => {
+        setMinimized(!isMinimized);
+      });
+
+      const stopBtnEl = document.createElement('button');
+      stopBtnEl.type = 'button';
+      stopBtnEl.className = 'anysub-btn anysub-btn-danger';
+      stopBtnEl.setAttribute('aria-label', 'Stop live subtitles');
+      stopBtnEl.title = 'Stop live subtitles';
+      stopBtnEl.textContent = 'Stop';
+      stopBtnEl.addEventListener('click', () => {
+        const msg: ExtensionMessage = {
+          target: 'background',
+          type: 'STOP_CAPTURE_REQUEST',
+        };
+        browser.runtime.sendMessage(msg).catch(() => {});
+      });
+
+      actionsEl.append(modeBtnEl, copyBtnEl, clearBtnEl, minimizeBtnEl, stopBtnEl);
+      headerEl.append(dragHandle, waveEl, actionsEl);
 
       listEl = document.createElement('div');
       listEl.className = 'anysub-list';
@@ -543,11 +864,19 @@ export default defineContentScript({
       placeholderEl.className = 'anysub-placeholder';
       placeholderEl.textContent = 'Listening...';
 
-      boxEl.append(headerEl, listEl);
+      resizeHandleEl = document.createElement('div');
+      resizeHandleEl.className = 'anysub-resize-handle';
+      resizeHandleEl.title = 'Drag to resize';
+      resizeHandleEl.setAttribute('aria-hidden', 'true');
+
+      boxEl.append(headerEl, listEl, resizeHandleEl);
       shadow.append(style, boxEl);
       (document.body ?? document.documentElement).appendChild(host);
 
+      applyOverlaySettings(currentSettings);
+      setMinimized(isMinimized);
       setupDragging(boxEl, headerEl);
+      setupResizing(boxEl, listEl, resizeHandleEl);
     }
 
     function showPlaceholderIfEmpty() {
@@ -573,12 +902,16 @@ export default defineContentScript({
       const itemEl = document.createElement('div');
       itemEl.className = 'anysub-item';
 
+      const isSameLang = !entry.original || entry.original === entry.translated;
+
       const translatedEl = document.createElement('div');
-      translatedEl.className = 'anysub-translated';
+      translatedEl.className = isSameLang
+        ? 'anysub-translated is-same-lang'
+        : 'anysub-translated';
       translatedEl.textContent = entry.translated;
       itemEl.appendChild(translatedEl);
 
-      if (entry.original && entry.original !== entry.translated) {
+      if (!isSameLang) {
         const originalEl = document.createElement('div');
         originalEl.className = 'anysub-original';
         originalEl.textContent = entry.original;
@@ -605,13 +938,27 @@ export default defineContentScript({
     document.addEventListener('fullscreenchange', syncFullscreenOverlay);
     document.addEventListener('webkitfullscreenchange', syncFullscreenOverlay);
 
+    const getSettingsMsg: ExtensionMessage = {
+      target: 'background',
+      type: 'GET_OVERLAY_SETTINGS',
+    };
+    browser.runtime
+      .sendMessage(getSettingsMsg)
+      .then((res: OverlaySettings | undefined) => {
+        if (res) applyOverlaySettings(res);
+      })
+      .catch(() => {});
+
     browser.runtime.onMessage.addListener((rawMsg: unknown) => {
       const msg = rawMsg as ExtensionMessage | undefined;
       if (!msg || msg.target !== 'content') return;
 
-      if (msg.type === 'CLEAR_SUBTITLE') {
+      if (msg.type === 'APPLY_OVERLAY_SETTINGS') {
+        applyOverlaySettings(msg.settings);
+      } else if (msg.type === 'CLEAR_SUBTITLE') {
         history.length = 0;
         resetWave();
+        setMinimized(false);
         if (listEl) listEl.replaceChildren();
         if (boxEl) boxEl.style.display = 'none';
         syncFullscreenOverlay();

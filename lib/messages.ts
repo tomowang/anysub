@@ -24,6 +24,22 @@ export type WhisperModelId =
   | 'onnx-community/whisper-base'
   | 'onnx-community/whisper-small';
 
+export type SubtitleDisplayMode = 'bilingual' | 'translated' | 'original';
+
+export interface OverlaySettings {
+  displayMode: SubtitleDisplayMode;
+  /** Translated subtitle font size in px (14-32) */
+  fontSize: number;
+  /** Background opacity (0.2-0.95) */
+  opacity: number;
+}
+
+export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
+  displayMode: 'bilingual',
+  fontSize: 20,
+  opacity: 0.56,
+};
+
 export interface CaptureConfig {
   sourceLang: string;
   targetLang: string;
@@ -65,6 +81,15 @@ export type ExtensionMessage =
       target: 'background';
       type: 'RESET_OFFSCREEN_MODELS';
       scope: 'translator' | 'whisper' | 'all';
+    }
+  | {
+      target: 'background';
+      type: 'GET_OVERLAY_SETTINGS';
+    }
+  | {
+      target: 'background';
+      type: 'UPDATE_OVERLAY_SETTINGS';
+      settings: OverlaySettings;
     }
   // Background -> Offscreen
   | {
@@ -110,6 +135,11 @@ export type ExtensionMessage =
       type: 'STATUS_UPDATE';
       status: StatusPayload;
     }
+  | {
+      target: 'popup';
+      type: 'OVERLAY_SETTINGS_UPDATE';
+      settings: OverlaySettings;
+    }
   // Background -> Content Script
   | {
       target: 'content';
@@ -125,6 +155,11 @@ export type ExtensionMessage =
   | {
       target: 'content';
       type: 'CLEAR_SUBTITLE';
+    }
+  | {
+      target: 'content';
+      type: 'APPLY_OVERLAY_SETTINGS';
+      settings: OverlaySettings;
     };
 
 export function getWhisperLanguageName(code: string): string {
