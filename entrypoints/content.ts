@@ -227,9 +227,36 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+const HOST_RESET_CSS =
+  'position: fixed; inset: 0; width: 0; height: 0; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; pointer-events: none;';
+
+const NON_CONTAINER_FULLSCREEN_TAGS = new Set([
+  'VIDEO',
+  'AUDIO',
+  'IFRAME',
+  'CANVAS',
+  'EMBED',
+  'OBJECT',
+  'IMG',
+]);
+
+function getFullscreenElement(): Element | null {
+  const doc = document as Document & {
+    webkitFullscreenElement?: Element | null;
+  };
+  return doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+}
+
+function canReparentInto(el: Element): boolean {
+  if (NON_CONTAINER_FULLSCREEN_TAGS.has(el.tagName)) return false;
+  if (el.shadowRoot) return false;
+  return true;
+}
+
 export default defineContentScript({
   matches: ['<all_urls>'],
   main() {
+    let hostEl: HTMLDivElement | null = null;
     let boxEl: HTMLDivElement | null = null;
     let headerEl: HTMLDivElement | null = null;
     let listEl: HTMLDivElement | null = null;
@@ -358,11 +385,98 @@ export default defineContentScript({
       copyBtnEl.classList.toggle('is-copied', copied);
     }
 
+    function mountHost(target: Element) {
+      if (!hostEl || hostEl.parentElement === target) return;
+      const savedScrollTop = listEl?.scrollTop ?? 0;
+      target.appendChild(hostEl);
+      if (listEl) {
+        listEl.scrollTop = savedScrollTop;
+      }
+    }
+
+    function dismissTopLayer() {
+      if (!hostEl) return;
+      if (typeof hostEl.hidePopover === 'function') {
+        try {
+          if (hostEl.matches(':popover-open')) {
+            hostEl.hidePopover();
+          }
+        } catch {
+          // Ignore if popover was already closed or disconnected
+        }
+      }
+      if (hostEl.hasAttribute('popover')) {
+        hostEl.removeAttribute('popover');
+      }
+    }
+
+    function promoteToTopLayer(): boolean {
+      if (!hostEl || typeof hostEl.showPopover !== 'function') return false;
+      const defaultRoot = document.body ?? document.documentElement;
+      if (!defaultRoot) return false;
+      mountHost(defaultRoot);
+      if (!hostEl.isConnected) return false;
+      try {
+        if (hostEl.getAttribute('popover') !== 'manual') {
+          hostEl.setAttribute('popover', 'manual');
+        }
+        if (hostEl.matches(':popover-open')) {
+          hostEl.hidePopover();
+        }
+        hostEl.showPopover();
+        return true;
+      } catch {
+        dismissTopLayer();
+        return false;
+      }
+    }
+
+    function syncFullscreenOverlay() {
+      if (!hostEl || !boxEl) return;
+
+      const defaultRoot = document.body ?? document.documentElement;
+      const isVisible = boxEl.style.display !== 'none';
+      const fsEl = getFullscreenElement();
+
+      if (fsEl && isVisible) {
+        // Promote via Top Layer Popover API so overlay renders above <video>,
+        // <iframe>, Shadow DOM players, and container <div> fullscreen targets.
+        const promoted = promoteToTopLayer();
+        if (!promoted && canReparentInto(fsEl)) {
+          mountHost(fsEl);
+        }
+      } else {
+        dismissTopLayer();
+        if (defaultRoot) {
+          mountHost(defaultRoot);
+        }
+      }
+
+      if (hasCustomPosition && isVisible) {
+        requestAnimationFrame(() => {
+          if (!boxEl || boxEl.style.display === 'none') return;
+          const rect = boxEl.getBoundingClientRect();
+          clampPosition(rect.left, rect.top);
+        });
+      }
+    }
+
+    function showOverlay() {
+      if (!boxEl) return;
+      const wasHidden = boxEl.style.display !== 'flex';
+      if (wasHidden) {
+        boxEl.style.display = 'flex';
+        syncFullscreenOverlay();
+      }
+    }
+
     function ensureOverlay() {
       if (boxEl) return;
 
       const host = document.createElement('div');
       host.id = 'anysub-shadow-host';
+      host.style.cssText = HOST_RESET_CSS;
+      hostEl = host;
       const shadow = host.attachShadow({ mode: 'open' });
 
       const style = document.createElement('style');
@@ -488,6 +602,9 @@ export default defineContentScript({
       }
     }
 
+    document.addEventListener('fullscreenchange', syncFullscreenOverlay);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenOverlay);
+
     browser.runtime.onMessage.addListener((rawMsg: unknown) => {
       const msg = rawMsg as ExtensionMessage | undefined;
       if (!msg || msg.target !== 'content') return;
@@ -497,6 +614,7 @@ export default defineContentScript({
         resetWave();
         if (listEl) listEl.replaceChildren();
         if (boxEl) boxEl.style.display = 'none';
+        syncFullscreenOverlay();
         if (copyFeedbackTimer) {
           clearTimeout(copyFeedbackTimer);
           copyFeedbackTimer = null;
@@ -506,7 +624,7 @@ export default defineContentScript({
         if (msg.level > 0) {
           ensureOverlay();
           if (boxEl && boxEl.style.display !== 'flex') {
-            boxEl.style.display = 'flex';
+            showOverlay();
             showPlaceholderIfEmpty();
           }
           stopWaveTimers();
@@ -527,7 +645,7 @@ export default defineContentScript({
         ensureOverlay();
         if (!boxEl || !listEl) return;
 
-        boxEl.style.display = 'flex';
+        showOverlay();
         appendSubtitle({
           original: msg.original,
           translated: msg.translated,
