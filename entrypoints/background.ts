@@ -1,5 +1,6 @@
 import {
   DEFAULT_OVERLAY_SETTINGS,
+  SIDEPANEL_PORT_NAME,
   SUPPORTED_LANGUAGES,
   TOGGLE_CAPTURE_COMMAND,
   toMultilingualModel,
@@ -11,6 +12,16 @@ import {
   type WhisperModelId,
   type WhisperQuantization,
 } from '@/lib/messages';
+import {
+  MAX_TRANSCRIPT_ENTRIES,
+  TRANSCRIPT_STORAGE_KEY,
+  createEmptyTranscriptSession,
+  getTranscriptSessionMeta,
+  normalizeUrlForSession,
+  sanitizeTranscriptSession,
+  type TranscriptEntry,
+  type TranscriptSession,
+} from '@/lib/transcript';
 
 const OVERLAY_SETTINGS_STORAGE_KEY = 'overlaySettings';
 const CAPTURE_CONFIG_STORAGE_KEY = 'captureConfig';
@@ -42,6 +53,15 @@ let currentStatus: StatusPayload = {
 let overlaySettings: OverlaySettings = { ...DEFAULT_OVERLAY_SETTINGS };
 let hasLiveConfigUpdate = false;
 let captureRequestSeq = 0;
+
+let transcriptSession: TranscriptSession = createEmptyTranscriptSession(
+  DEFAULT_CONFIG.sourceLang,
+  DEFAULT_CONFIG.targetLang,
+);
+let nextEntryId = 1;
+let hasLiveTranscriptUpdate = false;
+let transcriptPersistTimer: ReturnType<typeof setTimeout> | null = null;
+const sidePanelPorts = new Set<ReturnType<typeof browser.runtime.connect>>();
 
 function sanitizeCaptureConfig(raw: unknown): CaptureConfig {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_CONFIG };
@@ -114,6 +134,77 @@ const storageReady = browser.storage.local
   })
   .catch(() => {});
 
+const transcriptReady = browser.storage.session
+  .get(TRANSCRIPT_STORAGE_KEY)
+  .then((res) => {
+    if (hasLiveTranscriptUpdate) return;
+    if (res[TRANSCRIPT_STORAGE_KEY]) {
+      transcriptSession = sanitizeTranscriptSession(
+        res[TRANSCRIPT_STORAGE_KEY],
+        currentStatus.config.sourceLang,
+        currentStatus.config.targetLang,
+      );
+      const maxId = transcriptSession.entries.reduce(
+        (max, entry) => (entry.id > max ? entry.id : max),
+        0,
+      );
+      nextEntryId = Math.max(nextEntryId, maxId + 1);
+    }
+  })
+  .catch(() => {});
+
+function persistTranscriptNow() {
+  if (transcriptPersistTimer) {
+    clearTimeout(transcriptPersistTimer);
+    transcriptPersistTimer = null;
+  }
+  void browser.storage.session
+    .set({ [TRANSCRIPT_STORAGE_KEY]: transcriptSession })
+    .catch(() => {});
+}
+
+function scheduleTranscriptPersist() {
+  if (transcriptPersistTimer) return;
+  transcriptPersistTimer = setTimeout(() => {
+    transcriptPersistTimer = null;
+    persistTranscriptNow();
+  }, 500);
+}
+
+function broadcastToSidePanel(msg: ExtensionMessage) {
+  browser.runtime.sendMessage(msg).catch(() => {
+    // Side panel may be closed; ignore receiving end errors
+  });
+}
+
+function syncTranscriptToSidePanel() {
+  broadcastToSidePanel({
+    target: 'sidepanel',
+    type: 'TRANSCRIPT_SYNC',
+    session: transcriptSession,
+  });
+}
+
+async function hasOpenSidePanel(): Promise<boolean> {
+  if (sidePanelPorts.size > 0) return true;
+  try {
+    const contexts = await browser.runtime.getContexts({
+      contextTypes: ['SIDE_PANEL'],
+    });
+    return contexts.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function sendOverlaySuppressed(tabId: number | null, suppressed: boolean) {
+  sendToTab(tabId, {
+    target: 'content',
+    type: 'SET_OVERLAY_SUPPRESSED',
+    suppressed,
+  });
+}
+
 function broadcastOverlaySettings(senderTabId?: number) {
   const contentMsg: ExtensionMessage = {
     target: 'content',
@@ -167,13 +258,18 @@ function updateBadge(state: CaptureState) {
 
 function broadcastStatus() {
   updateBadge(currentStatus.state);
-  const msg: ExtensionMessage = {
+  const popupMsg: ExtensionMessage = {
     target: 'popup',
     type: 'STATUS_UPDATE',
     status: currentStatus,
   };
-  browser.runtime.sendMessage(msg).catch(() => {
+  browser.runtime.sendMessage(popupMsg).catch(() => {
     // Popup may be closed; ignore receiving end errors
+  });
+  broadcastToSidePanel({
+    target: 'sidepanel',
+    type: 'STATUS_UPDATE',
+    status: currentStatus,
   });
 }
 
@@ -222,15 +318,57 @@ async function handleStartCapture(
   broadcastStatus();
 
   try {
-    await storageReady;
+    const [, , tabInfo, sidePanelOpen] = await Promise.all([
+      storageReady,
+      transcriptReady,
+      browser.tabs.get(tabId).catch(() => undefined),
+      hasOpenSidePanel(),
+    ]);
     if (seq !== captureRequestSeq) return;
 
     const config = currentStatus.config;
+
+    const nextTitle = tabInfo?.title ?? '';
+    const nextUrl = tabInfo?.url ?? '';
+    const sameTab = transcriptSession.tabId === tabId;
+    const samePage =
+      !transcriptSession.tabUrl ||
+      !nextUrl ||
+      normalizeUrlForSession(transcriptSession.tabUrl) ===
+        normalizeUrlForSession(nextUrl);
+
+    hasLiveTranscriptUpdate = true;
+    if (transcriptSession.entries.length === 0 || !sameTab || !samePage) {
+      transcriptSession = {
+        sessionId: transcriptSession.sessionId + 1,
+        startedAt: Date.now(),
+        tabId,
+        tabTitle: nextTitle,
+        tabUrl: nextUrl,
+        sourceLang: config.sourceLang,
+        targetLang: config.targetLang,
+        entries: [],
+      };
+    } else {
+      transcriptSession = {
+        ...transcriptSession,
+        startedAt: transcriptSession.startedAt ?? Date.now(),
+        tabId,
+        tabTitle: nextTitle || transcriptSession.tabTitle,
+        tabUrl: nextUrl || transcriptSession.tabUrl,
+        sourceLang: config.sourceLang,
+        targetLang: config.targetLang,
+      };
+    }
+    persistTranscriptNow();
+    syncTranscriptToSidePanel();
+
     sendToTab(tabId, {
       target: 'content',
       type: 'APPLY_OVERLAY_SETTINGS',
       settings: overlaySettings,
     });
+    sendOverlaySuppressed(tabId, sidePanelOpen);
 
     const [streamId] = await Promise.all([
       streamIdPromise,
@@ -283,10 +421,42 @@ async function handleStopCapture() {
     progress: undefined,
     device: undefined,
   };
+  persistTranscriptNow();
   broadcastStatus();
 }
 
 export default defineBackground(() => {
+  browser.runtime.onConnect.addListener((port) => {
+    if (port.name !== SIDEPANEL_PORT_NAME) return;
+    sidePanelPorts.add(port);
+    sendOverlaySuppressed(currentStatus.tabId, true);
+    port.onDisconnect.addListener(() => {
+      sidePanelPorts.delete(port);
+      if (sidePanelPorts.size === 0) {
+        sendOverlaySuppressed(currentStatus.tabId, false);
+      }
+    });
+  });
+
+  browser.tabs.onUpdated.addListener((tabId, changeInfo) => {
+    if (
+      tabId === transcriptSession.tabId &&
+      typeof changeInfo.title === 'string' &&
+      changeInfo.title !== transcriptSession.tabTitle
+    ) {
+      transcriptSession = {
+        ...transcriptSession,
+        tabTitle: changeInfo.title,
+      };
+      scheduleTranscriptPersist();
+      broadcastToSidePanel({
+        target: 'sidepanel',
+        type: 'TRANSCRIPT_META_UPDATE',
+        meta: getTranscriptSessionMeta(transcriptSession),
+      });
+    }
+  });
+
   browser.commands.onCommand.addListener((command, tab) => {
     if (command !== TOGGLE_CAPTURE_COMMAND) return;
     if (
@@ -349,6 +519,56 @@ export default defineBackground(() => {
         sendResponse(overlaySettings);
         return;
       }
+      case 'GET_TRANSCRIPT': {
+        void transcriptReady.then(() => {
+          sendResponse(transcriptSession);
+        });
+        return true;
+      }
+      case 'CLEAR_TRANSCRIPT': {
+        hasLiveTranscriptUpdate = true;
+        const isActive =
+          currentStatus.state === 'capturing' ||
+          currentStatus.state === 'loading_models';
+        transcriptSession = {
+          ...transcriptSession,
+          sessionId: transcriptSession.sessionId + 1,
+          startedAt: isActive ? Date.now() : null,
+          entries: [],
+        };
+        persistTranscriptNow();
+        syncTranscriptToSidePanel();
+        sendResponse(transcriptSession);
+        return;
+      }
+      case 'GET_OVERLAY_SUPPRESSED': {
+        void hasOpenSidePanel().then((suppressed) => {
+          sendResponse({ suppressed });
+        });
+        return true;
+      }
+      case 'OPEN_SIDE_PANEL': {
+        const windowId =
+          typeof msg.windowId === 'number'
+            ? msg.windowId
+            : sender.tab?.windowId;
+        if (typeof windowId === 'number') {
+          void browser.sidePanel
+            .open({ windowId })
+            .then(() => {
+              sendOverlaySuppressed(currentStatus.tabId, true);
+              if (
+                typeof sender.tab?.id === 'number' &&
+                sender.tab.id !== currentStatus.tabId
+              ) {
+                sendOverlaySuppressed(sender.tab.id, true);
+              }
+            })
+            .catch(() => {});
+        }
+        sendResponse({ ok: true });
+        return;
+      }
       case 'START_CAPTURE_REQUEST': {
         void handleStartCapture(msg.tabId, msg.config).then(() => {
           sendResponse({ ok: true });
@@ -400,6 +620,44 @@ export default defineBackground(() => {
           original: msg.original,
           translated: msg.translated,
         });
+
+        const now = Date.now();
+        hasLiveTranscriptUpdate = true;
+        if (transcriptSession.startedAt === null) {
+          transcriptSession = {
+            ...transcriptSession,
+            startedAt: now,
+            tabId: msg.tabId,
+            sourceLang: currentStatus.config.sourceLang,
+            targetLang: currentStatus.config.targetLang,
+          };
+        }
+
+        const entry: TranscriptEntry = {
+          id: nextEntryId++,
+          timestamp: now,
+          elapsedMs: Math.max(0, now - (transcriptSession.startedAt ?? now)),
+          original: msg.original,
+          translated: msg.translated,
+          sourceLang: currentStatus.config.sourceLang,
+          targetLang: currentStatus.config.targetLang,
+        };
+
+        transcriptSession.entries.push(entry);
+        if (transcriptSession.entries.length > MAX_TRANSCRIPT_ENTRIES) {
+          transcriptSession.entries.splice(
+            0,
+            transcriptSession.entries.length - MAX_TRANSCRIPT_ENTRIES,
+          );
+        }
+        scheduleTranscriptPersist();
+
+        broadcastToSidePanel({
+          target: 'sidepanel',
+          type: 'TRANSCRIPT_APPEND',
+          entry,
+          meta: getTranscriptSessionMeta(transcriptSession),
+        });
         return;
       }
       case 'AUDIO_LEVEL': {
@@ -408,6 +666,13 @@ export default defineBackground(() => {
           type: 'AUDIO_LEVEL',
           level: msg.level,
         });
+        if (sidePanelPorts.size > 0) {
+          broadcastToSidePanel({
+            target: 'sidepanel',
+            type: 'AUDIO_LEVEL',
+            level: msg.level,
+          });
+        }
         return;
       }
     }

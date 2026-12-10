@@ -97,6 +97,7 @@ export default function App() {
   const [localError, setLocalError] = useState<string | null>(null);
   const [prewarmProgress, setPrewarmProgress] = useState<number | null>(null);
   const [isStarting, setIsStarting] = useState(false);
+  const [currentWindowId, setCurrentWindowId] = useState<number | null>(null);
 
   // Settings tab state
   const [overlaySettings, setOverlaySettings] = useState<OverlaySettings>(
@@ -168,6 +169,15 @@ export default function App() {
       .sendMessage(getSettingsMsg)
       .then((res: OverlaySettings | undefined) => {
         if (res) setOverlaySettings(res);
+      })
+      .catch(() => {});
+
+    browser.tabs
+      .query({ active: true, currentWindow: true })
+      .then(([tab]) => {
+        if (typeof tab?.windowId === 'number') {
+          setCurrentWindowId(tab.windowId);
+        }
       })
       .catch(() => {});
 
@@ -370,6 +380,23 @@ export default function App() {
       type: 'STOP_CAPTURE_REQUEST',
     };
     await browser.runtime.sendMessage(msg);
+  }
+
+  function handleOpenSidePanel() {
+    if (currentWindowId === null) return;
+    setLocalError(null);
+    void browser.sidePanel
+      .open({ windowId: currentWindowId })
+      .then(() => {
+        window.close();
+      })
+      .catch((err) => {
+        setLocalError(
+          err instanceof Error
+            ? err.message
+            : 'Failed to open transcript side panel',
+        );
+      });
   }
 
   function handleOpenChromeTranslatorInternals() {
@@ -595,6 +622,28 @@ export default function App() {
                 Stop
               </button>
             )}
+            <button
+              type="button"
+              className="btn btn-secondary btn-sidepanel"
+              disabled={currentWindowId === null}
+              title="Open full-height searchable transcript in Chrome Side Panel"
+              onClick={handleOpenSidePanel}
+            >
+              <svg
+                className="btn-icon"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="2" y="2.5" width="12" height="11" rx="2" />
+                <line x1="10" y1="2.5" x2="10" y2="13.5" />
+              </svg>
+              <span>Transcript</span>
+            </button>
           </div>
 
           <footer

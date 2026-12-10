@@ -10,7 +10,7 @@ export default defineConfig({
     name: 'AnySub - Live Video Translator',
     description:
       'Real-time local video speech recognition (Whisper) and translation (Chrome Built-in Translator API)',
-    permissions: ['tabCapture', 'offscreen', 'activeTab', 'scripting', 'storage'],
+    permissions: ['tabCapture', 'offscreen', 'activeTab', 'scripting', 'storage', 'sidePanel'],
     commands: {
       'toggle-capture': {
         suggested_key: {

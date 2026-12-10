@@ -171,6 +171,8 @@
 
 .actions {
   display: flex;
+  align-items: stretch;
+  gap: 8px;
 }
 
 .btn {
@@ -180,6 +182,7 @@
   border: none;
   font-size: 14px;
   font-weight: 600;
+  line-height: 1.2;
   cursor: pointer;
   transition: opacity 0.15s ease;
 }
@@ -215,8 +218,34 @@
   padding: 9px 12px;
 }
 
-.btn-secondary:hover {
+.btn-secondary:hover:not(:disabled) {
   background: #273549;
+}
+
+.actions .btn-primary,
+.actions .btn-danger {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  white-space: nowrap;
+}
+
+.actions .btn-sidepanel {
+  flex: 0 0 auto;
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.btn-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
 }
 
 .status-box {

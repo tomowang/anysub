@@ -1,4 +1,11 @@
+import type {
+  TranscriptEntry,
+  TranscriptSession,
+  TranscriptSessionMeta,
+} from '@/lib/transcript';
+
 export const TOGGLE_CAPTURE_COMMAND = 'toggle-capture';
+export const SIDEPANEL_PORT_NAME = 'anysub-sidepanel';
 
 export interface LanguageOption {
   /** BCP-47 language code for Chrome Translator API (e.g. 'es', 'en', 'zh') */
@@ -108,6 +115,23 @@ export type ExtensionMessage =
       type: 'UPDATE_OVERLAY_SETTINGS';
       settings: OverlaySettings;
     }
+  | {
+      target: 'background';
+      type: 'GET_TRANSCRIPT';
+    }
+  | {
+      target: 'background';
+      type: 'CLEAR_TRANSCRIPT';
+    }
+  | {
+      target: 'background';
+      type: 'GET_OVERLAY_SUPPRESSED';
+    }
+  | {
+      target: 'background';
+      type: 'OPEN_SIDE_PANEL';
+      windowId?: number;
+    }
   // Background -> Offscreen
   | {
       target: 'offscreen';
@@ -158,6 +182,33 @@ export type ExtensionMessage =
       type: 'OVERLAY_SETTINGS_UPDATE';
       settings: OverlaySettings;
     }
+  // Background -> Side Panel
+  | {
+      target: 'sidepanel';
+      type: 'STATUS_UPDATE';
+      status: StatusPayload;
+    }
+  | {
+      target: 'sidepanel';
+      type: 'TRANSCRIPT_SYNC';
+      session: TranscriptSession;
+    }
+  | {
+      target: 'sidepanel';
+      type: 'TRANSCRIPT_APPEND';
+      entry: TranscriptEntry;
+      meta: TranscriptSessionMeta;
+    }
+  | {
+      target: 'sidepanel';
+      type: 'TRANSCRIPT_META_UPDATE';
+      meta: TranscriptSessionMeta;
+    }
+  | {
+      target: 'sidepanel';
+      type: 'AUDIO_LEVEL';
+      level: number;
+    }
   // Background -> Content Script
   | {
       target: 'content';
@@ -178,6 +229,11 @@ export type ExtensionMessage =
       target: 'content';
       type: 'APPLY_OVERLAY_SETTINGS';
       settings: OverlaySettings;
+    }
+  | {
+      target: 'content';
+      type: 'SET_OVERLAY_SUPPRESSED';
+      suppressed: boolean;
     };
 
 export function getWhisperLanguageName(code: string): string {

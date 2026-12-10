@@ -221,6 +221,16 @@ const OVERLAY_STYLES = `
     border-color: rgba(56, 189, 248, 0.55);
   }
 
+  .anysub-btn-icon {
+    width: 24px;
+    padding: 0;
+  }
+
+  .anysub-btn-icon svg {
+    width: 13px;
+    height: 13px;
+  }
+
   .anysub-divider {
     width: 1px;
     height: 14px;
@@ -440,11 +450,30 @@ export default defineContentScript({
     let hasCustomPosition = false;
     let hasCustomSize = false;
     let isMinimized = false;
+    let isSuppressed = false;
+    let hasActiveSession = false;
     let currentSettings: OverlaySettings = { ...DEFAULT_OVERLAY_SETTINGS };
     const history: SubtitleEntry[] = [];
 
     function isOverlayVisible(): boolean {
       return Boolean(boxEl && boxEl.style.display === 'flex');
+    }
+
+    function setOverlaySuppressed(suppressed: boolean) {
+      isSuppressed = suppressed;
+      if (suppressed) {
+        resetWave();
+        if (boxEl && isOverlayVisible()) {
+          boxEl.style.display = 'none';
+          syncOverlayLayer();
+        }
+        return;
+      }
+      if (hasActiveSession) {
+        ensureOverlay();
+        showOverlay();
+        showPlaceholderIfEmpty();
+      }
     }
 
     function renderWave() {
@@ -928,6 +957,40 @@ export default defineContentScript({
         showPlaceholderIfEmpty();
       });
 
+      const panelBtnEl = document.createElement('button');
+      panelBtnEl.type = 'button';
+      panelBtnEl.className = 'anysub-btn anysub-btn-icon';
+      panelBtnEl.setAttribute('aria-label', 'Open transcript side panel');
+      panelBtnEl.title = 'Open transcript side panel';
+      const panelSvg = document.createElementNS(svgNs, 'svg');
+      panelSvg.setAttribute('viewBox', '0 0 16 16');
+      panelSvg.setAttribute('fill', 'none');
+      panelSvg.setAttribute('stroke', 'currentColor');
+      panelSvg.setAttribute('stroke-width', '1.5');
+      panelSvg.setAttribute('stroke-linecap', 'round');
+      panelSvg.setAttribute('stroke-linejoin', 'round');
+      panelSvg.setAttribute('aria-hidden', 'true');
+      const panelRect = document.createElementNS(svgNs, 'rect');
+      panelRect.setAttribute('x', '2');
+      panelRect.setAttribute('y', '2.5');
+      panelRect.setAttribute('width', '12');
+      panelRect.setAttribute('height', '11');
+      panelRect.setAttribute('rx', '2');
+      const panelLine = document.createElementNS(svgNs, 'line');
+      panelLine.setAttribute('x1', '10');
+      panelLine.setAttribute('y1', '2.5');
+      panelLine.setAttribute('x2', '10');
+      panelLine.setAttribute('y2', '13.5');
+      panelSvg.append(panelRect, panelLine);
+      panelBtnEl.appendChild(panelSvg);
+      panelBtnEl.addEventListener('click', () => {
+        const msg: ExtensionMessage = {
+          target: 'background',
+          type: 'OPEN_SIDE_PANEL',
+        };
+        browser.runtime.sendMessage(msg).catch(() => {});
+      });
+
       const dividerEl = document.createElement('span');
       dividerEl.className = 'anysub-divider';
       dividerEl.setAttribute('aria-hidden', 'true');
@@ -946,7 +1009,14 @@ export default defineContentScript({
         browser.runtime.sendMessage(msg).catch(() => {});
       });
 
-      actionsEl.append(modeBtnEl, copyBtnEl, clearBtnEl, dividerEl, stopBtnEl);
+      actionsEl.append(
+        modeBtnEl,
+        copyBtnEl,
+        clearBtnEl,
+        panelBtnEl,
+        dividerEl,
+        stopBtnEl,
+      );
       headerEl.append(dragHandle, waveEl, actionsEl);
 
       listEl = document.createElement('div');
@@ -1059,13 +1129,29 @@ export default defineContentScript({
       })
       .catch(() => {});
 
+    const getSuppressedMsg: ExtensionMessage = {
+      target: 'background',
+      type: 'GET_OVERLAY_SUPPRESSED',
+    };
+    browser.runtime
+      .sendMessage(getSuppressedMsg)
+      .then((res: { suppressed?: boolean } | undefined) => {
+        if (typeof res?.suppressed === 'boolean') {
+          setOverlaySuppressed(res.suppressed);
+        }
+      })
+      .catch(() => {});
+
     browser.runtime.onMessage.addListener((rawMsg: unknown) => {
       const msg = rawMsg as ExtensionMessage | undefined;
       if (!msg || msg.target !== 'content') return;
 
       if (msg.type === 'APPLY_OVERLAY_SETTINGS') {
         applyOverlaySettings(msg.settings);
+      } else if (msg.type === 'SET_OVERLAY_SUPPRESSED') {
+        setOverlaySuppressed(msg.suppressed);
       } else if (msg.type === 'CLEAR_SUBTITLE') {
+        hasActiveSession = false;
         history.length = 0;
         resetWave();
         setMinimized(false);
@@ -1079,6 +1165,8 @@ export default defineContentScript({
         setCopyButtonState(false);
       } else if (msg.type === 'AUDIO_LEVEL') {
         if (msg.level > 0) {
+          hasActiveSession = true;
+          if (isSuppressed) return;
           ensureOverlay();
           if (!isOverlayVisible()) {
             showOverlay();
@@ -1099,10 +1187,13 @@ export default defineContentScript({
           startWaveDecay();
         }
       } else if (msg.type === 'RENDER_SUBTITLE') {
+        hasActiveSession = true;
         ensureOverlay();
         if (!boxEl || !listEl) return;
 
-        showOverlay();
+        if (!isSuppressed) {
+          showOverlay();
+        }
         appendSubtitle({
           original: msg.original,
           translated: msg.translated,
