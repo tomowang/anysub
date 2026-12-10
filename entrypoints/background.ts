@@ -14,6 +14,7 @@ const DEFAULT_CONFIG: CaptureConfig = {
   sourceLang: 'en',
   targetLang: 'zh',
   modelId: 'onnx-community/whisper-base',
+  quantization: 'auto',
 };
 
 let currentStatus: StatusPayload = {
@@ -128,6 +129,7 @@ async function handleStartCapture(tabId: number, config: CaptureConfig) {
     tabId,
     config,
     message: 'Starting audio capture...',
+    device: undefined,
   };
   broadcastStatus();
 
@@ -196,6 +198,7 @@ async function handleStopCapture() {
     tabId: null,
     message: 'Stopped',
     progress: undefined,
+    device: undefined,
   };
   broadcastStatus();
 }
@@ -253,6 +256,13 @@ export default defineBackground(() => {
         return true;
       }
       case 'RESET_OFFSCREEN_MODELS': {
+        if (msg.scope === 'whisper' || msg.scope === 'all') {
+          currentStatus = {
+            ...currentStatus,
+            device: undefined,
+          };
+          broadcastStatus();
+        }
         const resetMsg: ExtensionMessage = {
           target: 'offscreen',
           type: 'RESET_MODELS',
@@ -265,11 +275,13 @@ export default defineBackground(() => {
         return true;
       }
       case 'OFFSCREEN_STATUS': {
+        const isTerminal = msg.state === 'idle' || msg.state === 'error';
         currentStatus = {
           ...currentStatus,
           state: msg.state,
           message: msg.message,
           progress: msg.progress,
+          device: isTerminal ? undefined : (msg.device ?? currentStatus.device),
           tabId: msg.state === 'idle' ? null : currentStatus.tabId,
         };
         broadcastStatus();

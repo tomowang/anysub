@@ -3,12 +3,14 @@ import {
   DEFAULT_OVERLAY_SETTINGS,
   SUPPORTED_LANGUAGES,
   TOGGLE_OVERLAY_COMMAND,
+  toMultilingualModel,
   type CaptureConfig,
   type ExtensionMessage,
   type OverlaySettings,
   type StatusPayload,
   type SubtitleDisplayMode,
   type WhisperModelId,
+  type WhisperQuantization,
 } from '@/lib/messages';
 import {
   deleteCachedWhisperModel,
@@ -29,10 +31,38 @@ type ApiStatus =
   | 'downloading'
   | 'unavailable';
 
-const MODEL_OPTIONS: Array<{ id: WhisperModelId; label: string }> = [
-  { id: 'onnx-community/whisper-tiny', label: 'Whisper Tiny (~40MB, fastest)' },
-  { id: 'onnx-community/whisper-base', label: 'Whisper Base (~75MB, balanced)' },
-  { id: 'onnx-community/whisper-small', label: 'Whisper Small (~250MB, best accuracy)' },
+const ENGLISH_MODEL_OPTIONS: Array<{ id: WhisperModelId; label: string }> = [
+  { id: 'onnx-community/whisper-tiny.en', label: 'Whisper Tiny .en (fastest)' },
+  { id: 'onnx-community/whisper-base.en', label: 'Whisper Base .en (balanced)' },
+  { id: 'onnx-community/whisper-small.en', label: 'Whisper Small .en (best accuracy)' },
+];
+
+const MULTILINGUAL_MODEL_OPTIONS: Array<{ id: WhisperModelId; label: string }> = [
+  { id: 'onnx-community/whisper-tiny', label: 'Whisper Tiny (fastest)' },
+  { id: 'onnx-community/whisper-base', label: 'Whisper Base (balanced)' },
+  { id: 'onnx-community/whisper-small', label: 'Whisper Small (best accuracy)' },
+];
+
+const QUANTIZATION_OPTIONS: Array<{
+  value: WhisperQuantization;
+  label: string;
+  hint: string;
+}> = [
+  {
+    value: 'auto',
+    label: 'Auto',
+    hint: 'Recommended: FP32 encoder + Q4 decoder on WebGPU, Q8 on WASM',
+  },
+  {
+    value: 'quantized',
+    label: 'Compact',
+    hint: '4-bit quantized (smallest download & memory)',
+  },
+  {
+    value: 'fp32',
+    label: 'Full (FP32)',
+    hint: 'Full 32-bit precision (highest accuracy, larger download)',
+  },
 ];
 
 const DISPLAY_MODE_OPTIONS: Array<{ mode: SubtitleDisplayMode; label: string }> = [
@@ -47,11 +77,17 @@ export default function App() {
   const [sourceLang, setSourceLang] = useState('en');
   const [targetLang, setTargetLang] = useState('zh');
   const [modelId, setModelId] = useState<WhisperModelId>('onnx-community/whisper-base');
+  const [quantization, setQuantization] = useState<WhisperQuantization>('auto');
 
   const [status, setStatus] = useState<StatusPayload>({
     state: 'idle',
     tabId: null,
-    config: { sourceLang: 'en', targetLang: 'zh', modelId: 'onnx-community/whisper-base' },
+    config: {
+      sourceLang: 'en',
+      targetLang: 'zh',
+      modelId: 'onnx-community/whisper-base',
+      quantization: 'auto',
+    },
     message: 'Ready',
   });
 
@@ -117,6 +153,7 @@ export default function App() {
           setSourceLang(res.config.sourceLang);
           setTargetLang(res.config.targetLang);
           setModelId(res.config.modelId);
+          setQuantization(res.config.quantization ?? 'auto');
         }
       })
       .catch(() => {});
@@ -190,6 +227,13 @@ export default function App() {
   const isRunning =
     status.state === 'capturing' || status.state === 'loading_models' || isStarting;
 
+  function handleSourceLangChange(nextLang: string) {
+    setSourceLang(nextLang);
+    if (nextLang !== 'en') {
+      setModelId((prev) => toMultilingualModel(prev));
+    }
+  }
+
   async function handleStart() {
     setLocalError(null);
     setIsStarting(true);
@@ -242,7 +286,14 @@ export default function App() {
         throw new Error('No active tab found.');
       }
 
-      const config: CaptureConfig = { sourceLang, targetLang, modelId };
+      const effectiveModelId =
+        sourceLang === 'en' ? modelId : toMultilingualModel(modelId);
+      const config: CaptureConfig = {
+        sourceLang,
+        targetLang,
+        modelId: effectiveModelId,
+        quantization,
+      };
       const msg: ExtensionMessage = {
         target: 'background',
         type: 'START_CAPTURE_REQUEST',
@@ -333,7 +384,21 @@ export default function App() {
       <header className="popup-header">
         <div className="title-row">
           <h1>AnySub</h1>
-          <span className={`badge badge-${status.state}`}>{status.state}</span>
+          <div className="header-badges">
+            {status.device && (
+              <span
+                className={`badge badge-device badge-${status.device}`}
+                title={
+                  status.device === 'webgpu'
+                    ? 'Whisper running on WebGPU (GPU accelerated)'
+                    : 'Whisper running on WebAssembly (CPU)'
+                }
+              >
+                {status.device === 'webgpu' ? 'WebGPU' : 'WASM'}
+              </span>
+            )}
+            <span className={`badge badge-${status.state}`}>{status.state}</span>
+          </div>
         </div>
         <p className="subtitle">Local Whisper + Chrome Built-in Translator</p>
       </header>
@@ -365,7 +430,7 @@ export default function App() {
               <select
                 value={sourceLang}
                 disabled={isRunning}
-                onChange={(e) => setSourceLang(e.target.value)}
+                onChange={(e) => handleSourceLangChange(e.target.value)}
               >
                 {SUPPORTED_LANGUAGES.map((lang) => (
                   <option key={lang.code} value={lang.code}>
@@ -397,13 +462,56 @@ export default function App() {
                 disabled={isRunning}
                 onChange={(e) => setModelId(e.target.value as WhisperModelId)}
               >
-                {MODEL_OPTIONS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
+                {sourceLang === 'en' ? (
+                  <>
+                    <optgroup label="English-only (faster & more accurate)">
+                      {ENGLISH_MODEL_OPTIONS.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Multilingual">
+                      {MULTILINGUAL_MODEL_OPTIONS.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </>
+                ) : (
+                  MULTILINGUAL_MODEL_OPTIONS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))
+                )}
               </select>
             </label>
+
+            <div className="field">
+              <span>Model Precision</span>
+              <div
+                className="segmented-control"
+                role="radiogroup"
+                aria-label="Whisper model precision"
+              >
+                {QUANTIZATION_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={quantization === opt.value}
+                    disabled={isRunning}
+                    title={opt.hint}
+                    className={`segmented-btn ${quantization === opt.value ? 'is-active' : ''}`}
+                    onClick={() => setQuantization(opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </section>
 
           <div className={`api-pill api-${apiStatus}`}>

@@ -1,8 +1,8 @@
 .popup-root {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  height: 540px;
+  gap: 10px;
+  height: 568px;
   padding: 14px 16px;
 }
 
@@ -58,6 +58,12 @@
   gap: 12px;
 }
 
+.header-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .badge {
   font-size: 11px;
   font-weight: 600;
@@ -66,6 +72,21 @@
   border-radius: 999px;
   background: #1e293b;
   color: #cbd5e1;
+}
+
+.badge-device {
+  text-transform: none;
+  letter-spacing: 0.01em;
+}
+
+.badge-webgpu {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+
+.badge-wasm {
+  background: rgba(168, 85, 247, 0.18);
+  color: #d8b4fe;
 }
 
 .badge-capturing {
@@ -86,7 +107,7 @@
 .controls {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .field {
@@ -430,8 +451,13 @@
   transition: background 0.15s ease, color 0.15s ease;
 }
 
-.segmented-btn:hover {
+.segmented-btn:hover:not(:disabled) {
   color: #e2e8f0;
+}
+
+.segmented-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .segmented-btn.is-active {

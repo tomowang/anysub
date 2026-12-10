@@ -1,10 +1,13 @@
 import { pipeline, env } from '@huggingface/transformers';
 import {
   getWhisperLanguageName,
+  isEnglishOnlyModel,
   type CaptureConfig,
   type CaptureState,
   type ExtensionMessage,
+  type InferenceDevice,
   type WhisperModelId,
+  type WhisperQuantization,
 } from '@/lib/messages';
 import { SileroVADChunker } from '@/lib/vad';
 
@@ -37,7 +40,8 @@ const AUDIO_LEVEL_INTERVAL_MS = 80;
 
 let vad: SileroVADChunker | null = null;
 let transcriber: ASRPipeline | null = null;
-let loadedModelId: WhisperModelId | null = null;
+let loadedModelKey: string | null = null;
+let activeDevice: InferenceDevice | null = null;
 
 let translator: ChromeTranslator | null = null;
 let loadedLangPair: string | null = null;
@@ -53,19 +57,26 @@ let speechSegmentQueue: Float32Array[] = [];
 let isTranscribing = false;
 
 let isCapturing = false;
+let captureSessionId = 0;
 let activeTabId: number | null = null;
 let activeConfig: CaptureConfig | null = null;
 let lastAudioLevelSentAt = 0;
 let peakRmsSinceLastEmit = 0;
 let wasAudioActive = false;
 
-function notifyStatus(state: CaptureState, message: string, progress?: number) {
+function notifyStatus(
+  state: CaptureState,
+  message: string,
+  progress?: number,
+  device?: InferenceDevice,
+) {
   const msg: ExtensionMessage = {
     target: 'background',
     type: 'OFFSCREEN_STATUS',
     state,
     message,
     progress,
+    device,
   };
   browser.runtime.sendMessage(msg).catch(() => {});
 }
@@ -96,15 +107,47 @@ async function initVAD() {
   });
 }
 
-async function initWhisper(modelId: WhisperModelId) {
-  if (transcriber && loadedModelId === modelId) return;
+type WhisperDtype =
+  | 'fp32'
+  | 'q8'
+  | 'q4'
+  | { encoder_model: 'fp32'; decoder_model_merged: 'q4' };
+
+function resolveWhisperDtype(
+  device: InferenceDevice,
+  quantization: WhisperQuantization,
+): WhisperDtype {
+  if (quantization === 'fp32') return 'fp32';
+  if (quantization === 'quantized') return 'q4';
+  return device === 'webgpu'
+    ? { encoder_model: 'fp32', decoder_model_merged: 'q4' }
+    : 'q8';
+}
+
+async function initWhisper(
+  modelId: WhisperModelId,
+  quantization: WhisperQuantization,
+  sessionId: number,
+) {
+  const modelKey = `${modelId}:${quantization}`;
+  if (transcriber && loadedModelKey === modelKey && activeDevice) {
+    notifyStatus(
+      'loading_models',
+      `Using cached Whisper (${modelId.split('/').pop()}) on ${activeDevice.toUpperCase()}...`,
+      undefined,
+      activeDevice,
+    );
+    return;
+  }
 
   const useWebGPU = await hasWebGPU();
-  const device = useWebGPU ? 'webgpu' : 'wasm';
+  if (sessionId !== captureSessionId) return;
+  let attemptDevice: InferenceDevice = useWebGPU ? 'webgpu' : 'wasm';
   notifyStatus(
     'loading_models',
-    `Loading Whisper (${modelId.split('/').pop()}) on ${device.toUpperCase()}...`,
+    `Loading Whisper (${modelId.split('/').pop()}) on ${attemptDevice.toUpperCase()}...`,
     0,
+    attemptDevice,
   );
 
   const progressCallback = (info: {
@@ -112,30 +155,39 @@ async function initWhisper(modelId: WhisperModelId) {
     progress?: number;
     file?: string;
   }) => {
+    if (sessionId !== captureSessionId) return;
     if (info.status === 'progress' && typeof info.progress === 'number') {
       const fileName = info.file?.split('/').pop() ?? 'weights';
       notifyStatus(
         'loading_models',
         `Downloading ${fileName} (${Math.round(info.progress)}%)`,
         Math.round(info.progress),
+        attemptDevice,
       );
     }
   };
 
   try {
     transcriber = (await pipeline('automatic-speech-recognition', modelId, {
-      device,
+      device: attemptDevice,
+      dtype: resolveWhisperDtype(attemptDevice, quantization),
       progress_callback: progressCallback,
     })) as unknown as ASRPipeline;
   } catch (err) {
-    if (device === 'webgpu') {
+    if (attemptDevice === 'webgpu') {
       console.warn('WebGPU init failed, falling back to WASM:', err);
-      notifyStatus(
-        'loading_models',
-        'WebGPU unavailable, falling back to WASM...',
-      );
+      attemptDevice = 'wasm';
+      if (sessionId === captureSessionId) {
+        notifyStatus(
+          'loading_models',
+          'WebGPU unavailable, falling back to WASM...',
+          undefined,
+          'wasm',
+        );
+      }
       transcriber = (await pipeline('automatic-speech-recognition', modelId, {
         device: 'wasm',
+        dtype: resolveWhisperDtype('wasm', quantization),
         progress_callback: progressCallback,
       })) as unknown as ASRPipeline;
     } else {
@@ -143,7 +195,8 @@ async function initWhisper(modelId: WhisperModelId) {
     }
   }
 
-  loadedModelId = modelId;
+  loadedModelKey = modelKey;
+  activeDevice = attemptDevice;
 }
 
 async function initTranslator(sourceLang: string, targetLang: string) {
@@ -311,11 +364,15 @@ async function drainSpeechQueue() {
       const tabId = activeTabId;
       const config = activeConfig;
 
-      const asrRaw = await transcriber(segment, {
-        language: getWhisperLanguageName(config.sourceLang),
-        task: 'transcribe',
+      const asrOptions: Record<string, unknown> = {
         no_repeat_ngram_size: 3,
-      });
+      };
+      if (!isEnglishOnlyModel(config.modelId)) {
+        asrOptions.language = getWhisperLanguageName(config.sourceLang);
+        asrOptions.task = 'transcribe';
+      }
+
+      const asrRaw = await transcriber(segment, asrOptions);
 
       const originalText =
         (Array.isArray(asrRaw) ? asrRaw[0]?.text : asrRaw.text)?.trim() ?? '';
@@ -349,6 +406,7 @@ async function drainSpeechQueue() {
 }
 
 async function stopCapture(emitIdle = true) {
+  captureSessionId += 1;
   isCapturing = false;
   activeTabId = null;
   activeConfig = null;
@@ -386,12 +444,12 @@ async function startCapture(
   config: CaptureConfig,
 ) {
   await stopCapture(false);
+  const sessionId = ++captureSessionId;
+  const isStale = () => sessionId !== captureSessionId;
 
   try {
-    await initTranslator(config.sourceLang, config.targetLang);
-    await initVAD();
-    await initWhisper(config.modelId);
-
+    // Consume the tabCapture streamId immediately before downloading models,
+    // because Chrome's single-use streamId expires if left unused during downloads.
     const constraints = {
       audio: {
         mandatory: {
@@ -402,18 +460,36 @@ async function startCapture(
       video: false,
     } as unknown as MediaStreamConstraints;
 
-    mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    if (isStale()) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    mediaStream = stream;
 
-    audioCtx = new AudioContext();
-    const source = audioCtx.createMediaStreamSource(mediaStream);
+    const ctx = new AudioContext();
+    audioCtx = ctx;
+    const source = ctx.createMediaStreamSource(stream);
 
-    // Crucial: connect back to destination so the user still hears the tab audio
-    source.connect(audioCtx.destination);
+    // Crucial: connect back to destination immediately so the user still hears
+    // the tab audio while models load and during capture.
+    source.connect(ctx.destination);
 
-    await audioCtx.audioWorklet.addModule(
+    await initTranslator(config.sourceLang, config.targetLang);
+    if (isStale()) return;
+
+    await initVAD();
+    if (isStale()) return;
+
+    await initWhisper(config.modelId, config.quantization, sessionId);
+    if (isStale()) return;
+
+    await ctx.audioWorklet.addModule(
       browser.runtime.getURL('/pcm-processor.js'),
     );
-    workletNode = new AudioWorkletNode(audioCtx, 'pcm-processor');
+    if (isStale()) return;
+
+    workletNode = new AudioWorkletNode(ctx, 'pcm-processor');
 
     activeTabId = tabId;
     activeConfig = config;
@@ -434,8 +510,11 @@ async function startCapture(
     notifyStatus(
       'capturing',
       `Listening (${config.sourceLang.toUpperCase()} → ${config.targetLang.toUpperCase()})`,
+      undefined,
+      activeDevice ?? undefined,
     );
   } catch (err) {
+    if (isStale()) return;
     const message =
       err instanceof Error ? err.message : 'Failed to start capture';
     console.error('[AnySub Offscreen] startCapture failed:', err);
@@ -460,7 +539,8 @@ browser.runtime.onMessage.addListener((rawMsg: unknown) => {
     }
     if (msg.scope === 'whisper' || msg.scope === 'all') {
       transcriber = null;
-      loadedModelId = null;
+      loadedModelKey = null;
+      activeDevice = null;
     }
   }
 });

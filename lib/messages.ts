@@ -23,8 +23,15 @@ export const SUPPORTED_LANGUAGES: LanguageOption[] = [
 
 export type WhisperModelId =
   | 'onnx-community/whisper-tiny'
+  | 'onnx-community/whisper-tiny.en'
   | 'onnx-community/whisper-base'
-  | 'onnx-community/whisper-small';
+  | 'onnx-community/whisper-base.en'
+  | 'onnx-community/whisper-small'
+  | 'onnx-community/whisper-small.en';
+
+export type WhisperQuantization = 'auto' | 'quantized' | 'fp32';
+
+export type InferenceDevice = 'webgpu' | 'wasm';
 
 export type SubtitleDisplayMode = 'bilingual' | 'translated' | 'original';
 
@@ -46,6 +53,7 @@ export interface CaptureConfig {
   sourceLang: string;
   targetLang: string;
   modelId: WhisperModelId;
+  quantization: WhisperQuantization;
 }
 
 export type CaptureState =
@@ -60,6 +68,7 @@ export interface StatusPayload {
   config: CaptureConfig;
   message: string;
   progress?: number;
+  device?: InferenceDevice;
 }
 
 /** Messages routed between popup, background, offscreen, and content script */
@@ -124,6 +133,7 @@ export type ExtensionMessage =
       state: CaptureState;
       message: string;
       progress?: number;
+      device?: InferenceDevice;
     }
   | {
       target: 'background';
@@ -172,4 +182,14 @@ export function getWhisperLanguageName(code: string): string {
   return (
     SUPPORTED_LANGUAGES.find((l) => l.code === code)?.whisperName ?? 'english'
   );
+}
+
+export function isEnglishOnlyModel(modelId: WhisperModelId): boolean {
+  return modelId.endsWith('.en');
+}
+
+export function toMultilingualModel(modelId: WhisperModelId): WhisperModelId {
+  return (
+    modelId.endsWith('.en') ? modelId.slice(0, -3) : modelId
+  ) as WhisperModelId;
 }

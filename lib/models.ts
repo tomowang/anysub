@@ -11,9 +11,16 @@ const TRANSFORMERS_CACHE_NAME = 'transformers-cache';
 
 const KNOWN_WHISPER_MODELS: Array<{ id: WhisperModelId; label: string }> = [
   { id: 'onnx-community/whisper-tiny', label: 'Whisper Tiny' },
+  { id: 'onnx-community/whisper-tiny.en', label: 'Whisper Tiny (EN)' },
   { id: 'onnx-community/whisper-base', label: 'Whisper Base' },
+  { id: 'onnx-community/whisper-base.en', label: 'Whisper Base (EN)' },
   { id: 'onnx-community/whisper-small', label: 'Whisper Small' },
+  { id: 'onnx-community/whisper-small.en', label: 'Whisper Small (EN)' },
 ];
+
+function matchesModelUrl(url: string, modelId: WhisperModelId): boolean {
+  return url.includes(`/${modelId}/`);
+}
 
 export function formatBytes(bytes: number): string {
   if (bytes <= 0) return '0 B';
@@ -44,7 +51,9 @@ export async function listCachedWhisperModels(): Promise<CachedWhisperModel[]> {
   >();
 
   for (const req of requests) {
-    const matched = KNOWN_WHISPER_MODELS.find((m) => req.url.includes(m.id));
+    const matched = KNOWN_WHISPER_MODELS.find((m) =>
+      matchesModelUrl(req.url, m.id),
+    );
     if (!matched) continue;
 
     let entrySize = 0;
@@ -93,7 +102,7 @@ export async function deleteCachedWhisperModel(
   const requests = await cache.keys();
   await Promise.all(
     requests
-      .filter((req) => req.url.includes(modelId))
+      .filter((req) => matchesModelUrl(req.url, modelId))
       .map((req) => cache.delete(req)),
   );
 }
