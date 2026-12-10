@@ -1,9 +1,10 @@
 {
-  "name": "wxt-react-starter",
-  "version": "0.0.0",
+  "name": "anysub",
+  "version": "0.1.0",
   "private": true,
-  "description": "manifest.json description",
+  "description": "Real-time local video speech recognition (Whisper) and translation (Chrome Built-in Translator API)",
   "type": "module",
+  "packageManager": "pnpm@12.28.0",
   "scripts": {
     "dev": "wxt",
     "dev:firefox": "wxt -b firefox",
@@ -12,6 +13,7 @@
     "zip": "wxt zip",
     "zip:firefox": "wxt zip -b firefox",
     "compile": "tsc --noEmit",
+    "changelog": "git-cliff -o CHANGELOG.md",
     "postinstall": "node scripts/copy-ort.mjs && wxt prepare"
   },
   "dependencies": {
@@ -26,6 +28,7 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@wxt-dev/module-react": "^1.1.5",
+    "git-cliff": "^2.14.2",
     "typescript": "^5.9.3",
     "web-ext": "^10.5.0",
     "wxt": "^0.21.3"
