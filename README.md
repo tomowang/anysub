@@ -1,5 +1,10 @@
 # AnySub
 
+[![License](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+[![GitHub Release](https://img.shields.io/github/v/release/tomowang/anysub)](https://github.com/tomowang/anysub/releases)
+
+<img src="public/icon/icon.svg" alt="AnySub" width="100" />
+
 **100% local, real-time video speech recognition and translation Chrome Extension.**
 
 AnySub captures audio from any browser tab, segments speech with **Silero VAD v5**, transcribes locally with **Whisper ONNX** (WebGPU with automatic WebAssembly fallback), and translates offline using **Chrome's Built-in Translator API** — no API keys, no cloud servers, and no audio ever leaves your device.
@@ -35,36 +40,6 @@ AnySub captures audio from any browser tab, segments speech with **Silero VAD v5
 
 - **Google Chrome 138+** (required for Chrome's Built-in `Translator` API; same-language transcription and `zh` ↔ `zh-Hant` conversion work without the Translator API).
 - **WebGPU** (recommended for fast Whisper inference; automatically falls back to multi-threaded ONNX WASM on CPU).
-- **Node.js** and **pnpm** (to build from source).
-
----
-
-## Getting Started
-
-### 1. Install dependencies & build
-
-```bash
-pnpm install
-pnpm build
-```
-
-> `pnpm install` automatically runs `postinstall` (`node scripts/copy-ort.mjs && wxt prepare`) to copy the local ONNX Runtime `.wasm`/`.mjs` binaries into `public/ort/` and the Silero VAD v5 model into `public/vad/`.
-
-### 2. Load the extension in Chrome
-
-1. Open `chrome://extensions/`.
-2. Enable **Developer mode** (top right).
-3. Click **Load unpacked** and select the `.output/chrome-mv3` directory.
-
-### Development Commands
-
-| Command | Description |
-| --- | --- |
-| `pnpm dev` | Start WXT dev server for Chrome MV3 |
-| `pnpm compile` | Run TypeScript typecheck (`tsc --noEmit`) |
-| `pnpm build` | Build production extension into `.output/chrome-mv3/` |
-| `pnpm zip` | Package extension into a distributable `.zip` |
-| `node scripts/copy-ort.mjs` | Re-copy ONNX Runtime WASM & Silero VAD assets into `public/` |
 
 ---
 
@@ -150,6 +125,21 @@ wxt.config.ts            # WXT & Manifest V3 configuration
 - **Speech Recognition**: [`@huggingface/transformers`](https://huggingface.co/docs/transformers.js) + `onnxruntime-web`
 - **Voice Activity Detection**: Silero VAD v5 (`@ricky0123/vad-web`)
 - **Translation**: Chrome Built-in `Translator` API + [`opencc-js`](https://github.com/nk2028/opencc-js)
+
+---
+
+## Development
+
+Requires **Node.js** and **pnpm**. Run `pnpm install` first (which automatically runs `postinstall` to copy the ONNX Runtime `.wasm`/`.mjs` binaries into `public/ort/` and the Silero VAD v5 model into `public/vad/`).
+
+| Command | Description |
+| --- | --- |
+| `pnpm dev` | Start WXT dev server for Chrome MV3 |
+| `pnpm compile` | Run TypeScript typecheck (`tsc --noEmit`) |
+| `pnpm build` | Build production extension into `.output/chrome-mv3/` |
+| `pnpm zip` | Package extension into a distributable `.zip` |
+| `pnpm changelog` | Generate `CHANGELOG.md` via `git-cliff` |
+| `node scripts/copy-ort.mjs` | Re-copy ONNX Runtime WASM & Silero VAD assets into `public/` |
 
 ---
 
