@@ -12,9 +12,10 @@
     "zip": "wxt zip",
     "zip:firefox": "wxt zip -b firefox",
     "compile": "tsc --noEmit",
-    "postinstall": "wxt prepare"
+    "postinstall": "node scripts/copy-ort.mjs && wxt prepare"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"
   },

@@ -1,0 +1,115 @@
+export interface LanguageOption {
+  /** BCP-47 language code for Chrome Translator API (e.g. 'es', 'en', 'zh') */
+  code: string;
+  /** Whisper language name (e.g. 'spanish', 'english', 'chinese') */
+  whisperName: string;
+  label: string;
+}
+
+export const SUPPORTED_LANGUAGES: LanguageOption[] = [
+  { code: 'es', whisperName: 'spanish', label: 'Spanish (Español)' },
+  { code: 'en', whisperName: 'english', label: 'English' },
+  { code: 'zh', whisperName: 'chinese', label: 'Chinese (中文)' },
+  { code: 'ja', whisperName: 'japanese', label: 'Japanese (日本語)' },
+  { code: 'ko', whisperName: 'korean', label: 'Korean (한국어)' },
+  { code: 'fr', whisperName: 'french', label: 'French (Français)' },
+  { code: 'de', whisperName: 'german', label: 'German (Deutsch)' },
+  { code: 'pt', whisperName: 'portuguese', label: 'Portuguese (Português)' },
+  { code: 'it', whisperName: 'italian', label: 'Italian (Italiano)' },
+  { code: 'ru', whisperName: 'russian', label: 'Russian (Русский)' },
+];
+
+export type WhisperModelId =
+  | 'onnx-community/whisper-tiny'
+  | 'onnx-community/whisper-base'
+  | 'onnx-community/whisper-small';
+
+export interface CaptureConfig {
+  sourceLang: string;
+  targetLang: string;
+  modelId: WhisperModelId;
+}
+
+export type CaptureState =
+  | 'idle'
+  | 'loading_models'
+  | 'capturing'
+  | 'error';
+
+export interface StatusPayload {
+  state: CaptureState;
+  tabId: number | null;
+  config: CaptureConfig;
+  message: string;
+  progress?: number;
+}
+
+/** Messages routed between popup, background, offscreen, and content script */
+export type ExtensionMessage =
+  // Popup -> Background
+  | {
+      target: 'background';
+      type: 'GET_STATUS';
+    }
+  | {
+      target: 'background';
+      type: 'START_CAPTURE_REQUEST';
+      tabId: number;
+      config: CaptureConfig;
+    }
+  | {
+      target: 'background';
+      type: 'STOP_CAPTURE_REQUEST';
+    }
+  // Background -> Offscreen
+  | {
+      target: 'offscreen';
+      type: 'START_CAPTURE';
+      streamId: string;
+      tabId: number;
+      config: CaptureConfig;
+    }
+  | {
+      target: 'offscreen';
+      type: 'STOP_CAPTURE';
+    }
+  // Offscreen -> Background (to relay to Content Script & Popup)
+  | {
+      target: 'background';
+      type: 'SUBTITLE_RESULT';
+      tabId: number;
+      original: string;
+      translated: string;
+    }
+  | {
+      target: 'background';
+      type: 'OFFSCREEN_STATUS';
+      state: CaptureState;
+      message: string;
+      progress?: number;
+    }
+  // Background -> Popup
+  | {
+      target: 'popup';
+      type: 'STATUS_UPDATE';
+      status: StatusPayload;
+    }
+  // Background -> Content Script
+  | {
+      target: 'content';
+      type: 'RENDER_SUBTITLE';
+      original: string;
+      translated: string;
+    }
+  | {
+      target: 'content';
+      type: 'STATUS_BANNER';
+      message: string;
+      visible: boolean;
+    };
+
+export function getWhisperLanguageName(code: string): string {
+  return (
+    SUPPORTED_LANGUAGES.find((l) => l.code === code)?.whisperName ?? 'english'
+  );
+}
