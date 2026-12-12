@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-12
+
+### Bug Fixes
+
+- **manifest**: Remove unused scripting permission ([b59ca94](https://github.com/tomowang/anysub/commit/b59ca94526ab3c8dbca1ac58ed0971a9d72ad413))
+
+### Documentation
+
+- **store**: Add chrome web store listing and assets ([452c164](https://github.com/tomowang/anysub/commit/452c16439e6865160b8dba325804a45689394c10))
+
 ## [0.1.0] - 2026-12-11
 
 ### Features
