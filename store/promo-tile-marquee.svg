@@ -1,0 +1,244 @@
+<svg width="1400" height="560" viewBox="0 0 1400 560" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <!-- Subtle Dot Grid -->
+    <pattern id="grid-marquee" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#1E293B" />
+    </pattern>
+
+    <!-- Background Gradient -->
+    <linearGradient id="bg-marquee" x1="0" y1="0" x2="1400" y2="560" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1120" />
+      <stop offset="55%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#111C33" />
+    </linearGradient>
+
+    <!-- Ambient Brand Glow -->
+    <radialGradient id="brand-glow-marquee" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(310 265) rotate(90) scale(310)">
+      <stop stop-color="#10B981" stop-opacity="0.2" />
+      <stop offset="0.55" stop-color="#38BDF8" stop-opacity="0.06" />
+      <stop offset="1" stop-color="#0F172A" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Video Scene Glow -->
+    <radialGradient id="video-glow" cx="50%" cy="35%" r="60%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.16" />
+      <stop offset="60%" stop-color="#10B981" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#0B1120" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Icon Gradients -->
+    <linearGradient id="icon-bg-m" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#1E293B" />
+    </linearGradient>
+    <radialGradient id="icon-glow-m" cx="50%" cy="38%" r="52%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.32" />
+      <stop offset="65%" stop-color="#38BDF8" stop-opacity="0.1" />
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="wave-grad-m" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34D399" />
+      <stop offset="55%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+    <linearGradient id="icon-border-m" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.55" />
+      <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.3" />
+      <stop offset="100%" stop-color="#94A3B8" stop-opacity="0.2" />
+    </linearGradient>
+    <linearGradient id="top-accent-m" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#34D399" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+
+    <!-- Clip Path for Browser Window -->
+    <clipPath id="window-clip-m">
+      <rect x="0" y="0" width="680" height="432" rx="14" />
+    </clipPath>
+
+    <!-- Shadows -->
+    <filter id="window-shadow-m" x="-10%" y="-10%" width="125%" height="130%">
+      <feDropShadow dx="0" dy="20" stdDeviation="30" flood-color="#000000" flood-opacity="0.55" />
+    </filter>
+    <filter id="overlay-shadow-m" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#000000" flood-opacity="0.45" />
+    </filter>
+  </defs>
+
+  <!-- Clean Dark Background -->
+  <rect width="1400" height="560" fill="url(#bg-marquee)" />
+  <rect width="1400" height="560" fill="url(#grid-marquee)" />
+  <circle cx="310" cy="265" r="310" fill="url(#brand-glow-marquee)" />
+
+  <!-- LEFT SIDE: Prominent Branding (Center X = 310) -->
+  <g transform="translate(80, 96)">
+    <!-- Large AnySub Icon (116x116) -->
+    <g transform="translate(172, 0) scale(0.90625)">
+      <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#icon-bg-m)" />
+      <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#icon-glow-m)" />
+      <rect x="5" y="5" width="118" height="118" rx="27" fill="none" stroke="url(#icon-border-m)" stroke-width="2" />
+      <g fill="url(#wave-grad-m)">
+        <rect x="27" y="36" width="10" height="20" rx="5" />
+        <rect x="43" y="28" width="10" height="36" rx="5" />
+        <rect x="59" y="21" width="10" height="50" rx="5" />
+        <rect x="75" y="28" width="10" height="36" rx="5" />
+        <rect x="91" y="36" width="10" height="20" rx="5" />
+      </g>
+      <rect x="24" y="81" width="80" height="11" rx="5.5" fill="#F8FAFC" />
+      <rect x="36" y="98" width="56" height="9" rx="4.5" fill="#38BDF8" fill-opacity="0.92" />
+    </g>
+
+    <!-- Brand Name -->
+    <text x="230" y="182" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif" font-weight="900" font-size="56" fill="#F8FAFC" letter-spacing="-0.03em">AnySub</text>
+
+    <!-- Description -->
+    <text x="230" y="232" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="600" font-size="19" fill="#CBD5E1">Real-time bilingual video subtitles</text>
+    <text x="230" y="262" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="600" font-size="18" fill="#34D399">100% local · Whisper WebGPU + Chrome AI</text>
+
+    <!-- Feature Pills -->
+    <g transform="translate(26, 298)">
+      <rect x="0" y="0" width="122" height="32" rx="16" fill="#131D31" stroke="#293548" stroke-width="1" />
+      <text x="61" y="20.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="600" font-size="12.5" fill="#E2E8F0">Zero API Keys</text>
+
+      <rect x="134" y="0" width="140" height="32" rx="16" fill="#131D31" stroke="#293548" stroke-width="1" />
+      <text x="204" y="20.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="600" font-size="12.5" fill="#7DD3FC">Fullscreen Overlay</text>
+
+      <rect x="286" y="0" width="122" height="32" rx="16" fill="#131D31" stroke="#293548" stroke-width="1" />
+      <text x="347" y="20.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="600" font-size="12.5" fill="#34D399">Side Panel</text>
+    </g>
+  </g>
+
+  <!-- RIGHT SIDE: Browser Video Player + Floating Overlay Mockup -->
+  <g transform="translate(640, 64)">
+    <!-- Window Shadow Base -->
+    <rect x="0" y="0" width="680" height="432" rx="14" fill="#0B1120" filter="url(#window-shadow-m)" />
+
+    <g clip-path="url(#window-clip-m)">
+      <!-- Window Body -->
+      <rect x="0" y="0" width="680" height="432" fill="#0D1526" />
+
+      <!-- Top Header Bar -->
+      <rect x="0" y="0" width="680" height="44" fill="#131D31" />
+      <rect x="0" y="0" width="680" height="3.5" fill="url(#top-accent-m)" />
+
+      <!-- Traffic Lights -->
+      <circle cx="24" cy="24" r="5" fill="#FF5F56" />
+      <circle cx="40" cy="24" r="5" fill="#FFBD2E" />
+      <circle cx="56" cy="24" r="5" fill="#27C93F" />
+
+      <!-- Title -->
+      <text x="340" y="28" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="11" fill="#94A3B8" letter-spacing="0.09em">LIVE TAB CAPTURE · FLOATING SUBTITLE OVERLAY</text>
+      <line x1="0" y1="44" x2="680" y2="44" stroke="#1E293B" stroke-width="1.2" />
+
+      <!-- Stylized Video Canvas -->
+      <rect x="24" y="62" width="632" height="278" rx="12" fill="#090F1C" stroke="#1E293B" stroke-width="1" />
+      <rect x="24" y="62" width="632" height="278" rx="12" fill="url(#video-glow)" />
+
+      <!-- Subtle Speaker / Slide Graphic in Video Background -->
+      <g opacity="0.5">
+        <rect x="52" y="86" width="170" height="10" rx="5" fill="#1E293B" />
+        <rect x="52" y="106" width="240" height="7" rx="3.5" fill="#1E293B" />
+        <rect x="52" y="121" width="190" height="7" rx="3.5" fill="#1E293B" />
+        <!-- Sound Ring -->
+        <circle cx="566" cy="116" r="32" fill="#131D31" stroke="#334155" stroke-width="1" />
+        <polygon points="559,105 559,127 578,116" fill="#38BDF8" opacity="0.8" />
+      </g>
+
+      <!-- Floating Bilingual Subtitle Overlay (Shadow DOM style) -->
+      <g transform="translate(56, 152)" filter="url(#overlay-shadow-m)">
+        <rect x="0" y="0" width="568" height="168" rx="12" fill="#0F172A" fill-opacity="0.92" stroke="#334155" stroke-width="1.2" />
+
+        <!-- Overlay Header -->
+        <rect x="0" y="0" width="568" height="34" rx="12" fill="#1E293B" fill-opacity="0.55" />
+        <line x1="0" y1="34" x2="568" y2="34" stroke="#334155" stroke-opacity="0.7" stroke-width="1" />
+
+        <!-- Left: Grip + Label -->
+        <circle cx="16" cy="14" r="1.3" fill="#64748B" />
+        <circle cx="21" cy="14" r="1.3" fill="#64748B" />
+        <circle cx="16" cy="19" r="1.3" fill="#64748B" />
+        <circle cx="21" cy="19" r="1.3" fill="#64748B" />
+        <text x="32" y="21" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="600" font-size="11.5" fill="#E2E8F0">AnySub</text>
+
+        <!-- Center: Live 16-bar Audio Waveform -->
+        <g transform="translate(230, 9)" fill="url(#wave-grad-m)">
+          <rect x="0" y="6" width="3" height="4" rx="1.5" opacity="0.55" />
+          <rect x="7" y="4" width="3" height="8" rx="1.5" opacity="0.75" />
+          <rect x="14" y="2" width="3" height="12" rx="1.5" />
+          <rect x="21" y="5" width="3" height="6" rx="1.5" opacity="0.85" />
+          <rect x="28" y="1" width="3" height="14" rx="1.5" />
+          <rect x="35" y="0" width="3" height="16" rx="1.5" />
+          <rect x="42" y="3" width="3" height="10" rx="1.5" />
+          <rect x="49" y="1" width="3" height="14" rx="1.5" />
+          <rect x="56" y="4" width="3" height="8" rx="1.5" opacity="0.9" />
+          <rect x="63" y="2" width="3" height="12" rx="1.5" />
+          <rect x="70" y="5" width="3" height="6" rx="1.5" opacity="0.8" />
+          <rect x="77" y="3" width="3" height="10" rx="1.5" />
+          <rect x="84" y="5" width="3" height="6" rx="1.5" opacity="0.7" />
+          <rect x="91" y="6" width="3" height="4" rx="1.5" opacity="0.5" />
+        </g>
+
+        <!-- Right: Mode & Status Badges -->
+        <rect x="446" y="8" width="28" height="18" rx="5" fill="#0F172A" stroke="#334155" stroke-width="1" />
+        <text x="460" y="20" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="9.5" fill="#7DD3FC">Bi</text>
+
+        <rect x="480" y="8" width="52" height="18" rx="5" fill="#064E3B" stroke="#10B981" stroke-opacity="0.4" stroke-width="1" />
+        <text x="506" y="20" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="9" fill="#34D399">WebGPU</text>
+
+        <circle cx="548" cy="17" r="4" fill="#EF4444" opacity="0.85" />
+
+        <!-- Subtitle Entry 1 -->
+        <g transform="translate(18, 48)">
+          <text x="0" y="16" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', sans-serif" font-weight="600" font-size="14.5" fill="#CBD5E1">今天我们来看看如何在浏览器中本地运行 Whisper 模型。</text>
+          <text x="0" y="36" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="400" font-size="12" fill="#94A3B8">Today let's look at how to run Whisper models locally in the browser.</text>
+        </g>
+
+        <!-- Divider -->
+        <line x1="18" y1="98" x2="550" y2="98" stroke="#1E293B" stroke-width="1" />
+
+        <!-- Subtitle Entry 2 (Latest) -->
+        <g transform="translate(18, 112)">
+          <text x="0" y="18" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', sans-serif" font-weight="700" font-size="16" fill="#F8FAFC">所有音频处理和离线翻译都不会离开你的设备。</text>
+          <text x="0" y="39" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="500" font-size="12.5" fill="#7DD3FC">All audio processing and offline translation never leave your device.</text>
+        </g>
+      </g>
+
+      <!-- Bottom Local Pipeline Strip -->
+      <g transform="translate(24, 358)">
+        <!-- Step 1 -->
+        <rect x="0" y="0" width="142" height="52" rx="10" fill="#131D31" stroke="#293548" stroke-width="1" />
+        <text x="14" y="21" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="9" fill="#64748B" letter-spacing="0.06em">STEP 1</text>
+        <text x="14" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="12.5" fill="#F8FAFC">Tab Audio PCM</text>
+
+        <!-- Arrow 1 -->
+        <line x1="146" y1="26" x2="160" y2="26" stroke="#475569" stroke-width="1.8" stroke-linecap="round" />
+        <path d="M 155 22 L 160 26 L 155 30" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+
+        <!-- Step 2 -->
+        <rect x="164" y="0" width="142" height="52" rx="10" fill="#131D31" stroke="#293548" stroke-width="1" />
+        <text x="178" y="21" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="9" fill="#64748B" letter-spacing="0.06em">STEP 2</text>
+        <text x="178" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="12.5" fill="#34D399">Silero VAD v5</text>
+
+        <!-- Arrow 2 -->
+        <line x1="310" y1="26" x2="324" y2="26" stroke="#475569" stroke-width="1.8" stroke-linecap="round" />
+        <path d="M 319 22 L 324 26 L 319 30" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+
+        <!-- Step 3 -->
+        <rect x="328" y="0" width="142" height="52" rx="10" fill="#131D31" stroke="#293548" stroke-width="1" />
+        <text x="342" y="21" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="9" fill="#64748B" letter-spacing="0.06em">STEP 3</text>
+        <text x="342" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="12.5" fill="#38BDF8">Whisper ONNX</text>
+
+        <!-- Arrow 3 -->
+        <line x1="474" y1="26" x2="488" y2="26" stroke="#475569" stroke-width="1.8" stroke-linecap="round" />
+        <path d="M 483 22 L 488 26 L 483 30" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+
+        <!-- Step 4 -->
+        <rect x="492" y="0" width="140" height="52" rx="10" fill="#131D31" stroke="#293548" stroke-width="1" />
+        <text x="506" y="21" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="9" fill="#64748B" letter-spacing="0.06em">STEP 4</text>
+        <text x="506" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="12.5" fill="#F8FAFC">Chrome AI</text>
+      </g>
+    </g>
+
+    <!-- Outer Window Border -->
+    <rect x="0" y="0" width="680" height="432" rx="14" fill="none" stroke="#293548" stroke-width="1.5" />
+  </g>
+</svg>

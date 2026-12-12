@@ -1,0 +1,150 @@
+<svg width="440" height="280" viewBox="0 0 440 280" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <!-- Subtle Dot Grid -->
+    <pattern id="grid-small" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="0.85" fill="#1E293B" />
+    </pattern>
+
+    <!-- Background Gradient -->
+    <linearGradient id="bg-small" x1="0" y1="0" x2="440" y2="280" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1120" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+
+    <!-- Ambient Brand Glow -->
+    <radialGradient id="brand-glow-small" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(105 135) rotate(90) scale(130)">
+      <stop stop-color="#10B981" stop-opacity="0.22" />
+      <stop offset="0.6" stop-color="#38BDF8" stop-opacity="0.06" />
+      <stop offset="1" stop-color="#0F172A" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Icon Gradients -->
+    <linearGradient id="icon-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#1E293B" />
+    </linearGradient>
+    <radialGradient id="icon-glow" cx="50%" cy="38%" r="52%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.32" />
+      <stop offset="65%" stop-color="#38BDF8" stop-opacity="0.1" />
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="wave-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34D399" />
+      <stop offset="55%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+    <linearGradient id="icon-border" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.55" />
+      <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.3" />
+      <stop offset="100%" stop-color="#94A3B8" stop-opacity="0.2" />
+    </linearGradient>
+    <linearGradient id="top-accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#34D399" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+
+    <!-- Card Clip -->
+    <clipPath id="card-clip-small">
+      <rect x="0" y="0" width="212" height="224" rx="14" />
+    </clipPath>
+
+    <!-- Card Shadow -->
+    <filter id="card-shadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000000" flood-opacity="0.45" />
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="440" height="280" fill="url(#bg-small)" />
+  <rect width="440" height="280" fill="url(#grid-small)" />
+  <circle cx="105" cy="135" r="130" fill="url(#brand-glow-small)" />
+
+  <!-- LEFT SIDE: Branding -->
+  <g transform="translate(0, 0)">
+    <!-- AnySub Icon (68x68, centered at X=102, Y=48) -->
+    <g transform="translate(68, 46) scale(0.53125)">
+      <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#icon-bg)" />
+      <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#icon-glow)" />
+      <rect x="5" y="5" width="118" height="118" rx="27" fill="none" stroke="url(#icon-border)" stroke-width="2.5" />
+      <g fill="url(#wave-grad)">
+        <rect x="27" y="36" width="10" height="20" rx="5" />
+        <rect x="43" y="28" width="10" height="36" rx="5" />
+        <rect x="59" y="21" width="10" height="50" rx="5" />
+        <rect x="75" y="28" width="10" height="36" rx="5" />
+        <rect x="91" y="36" width="10" height="20" rx="5" />
+      </g>
+      <rect x="24" y="81" width="80" height="11" rx="5.5" fill="#F8FAFC" />
+      <rect x="36" y="98" width="56" height="9" rx="4.5" fill="#38BDF8" fill-opacity="0.92" />
+    </g>
+
+    <!-- Brand Name -->
+    <text x="102" y="156" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif" font-weight="800" font-size="28" fill="#F8FAFC" letter-spacing="-0.03em">AnySub</text>
+
+    <!-- Tagline -->
+    <text x="102" y="186" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="600" font-size="12" fill="#94A3B8">Live Video Subtitles</text>
+    <text x="102" y="206" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="600" font-size="12" fill="#34D399">100% Local · Offline</text>
+  </g>
+
+  <!-- RIGHT SIDE: Floating Bilingual Subtitle Card -->
+  <g transform="translate(204, 28)">
+    <!-- Outer Card -->
+    <rect x="0" y="0" width="212" height="224" rx="14" fill="#131D31" filter="url(#card-shadow)" />
+    <!-- Top Accent Bar (clipped to rounded corners) -->
+    <g clip-path="url(#card-clip-small)">
+      <rect x="0" y="0" width="212" height="3.5" fill="url(#top-accent)" opacity="0.9" />
+    </g>
+    <rect x="0" y="0" width="212" height="224" rx="14" fill="none" stroke="#293548" stroke-width="1.2" />
+
+    <!-- Header Row -->
+    <g transform="translate(14, 18)">
+      <!-- Live Dot + Title -->
+      <circle cx="5" cy="9" r="3.5" fill="#10B981" />
+      <text x="14" y="12.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="10" fill="#E2E8F0">LIVE</text>
+
+      <!-- Mini Waveform -->
+      <g transform="translate(68, 2)" fill="url(#wave-grad)">
+        <rect x="0" y="5" width="2.5" height="5" rx="1.25" opacity="0.7" />
+        <rect x="5" y="2" width="2.5" height="11" rx="1.25" />
+        <rect x="10" y="0" width="2.5" height="15" rx="1.25" />
+        <rect x="15" y="3" width="2.5" height="9" rx="1.25" />
+        <rect x="20" y="1" width="2.5" height="13" rx="1.25" />
+        <rect x="25" y="4" width="2.5" height="7" rx="1.25" opacity="0.8" />
+        <rect x="30" y="6" width="2.5" height="3" rx="1.25" opacity="0.6" />
+      </g>
+
+      <!-- Language Pill -->
+      <rect x="132" y="1" width="52" height="17" rx="8.5" fill="#0F172A" stroke="#334155" stroke-width="1" />
+      <text x="158" y="12.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="8.5" fill="#7DD3FC">EN → ZH</text>
+    </g>
+
+    <!-- Divider -->
+    <line x1="12" y1="45" x2="200" y2="45" stroke="#1E293B" stroke-width="1" />
+
+    <!-- Subtitle Entry 1 (Previous, muted) -->
+    <g transform="translate(14, 58)">
+      <rect x="0" y="0" width="184" height="52" rx="8" fill="#0F172A" fill-opacity="0.55" />
+      <text x="10" y="20" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', sans-serif" font-weight="600" font-size="11.5" fill="#CBD5E1">语音识别完全在本地运行。</text>
+      <text x="10" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="400" font-size="9.5" fill="#64748B">Speech runs completely locally.</text>
+    </g>
+
+    <!-- Subtitle Entry 2 (Active, highlighted) -->
+    <g transform="translate(14, 118)">
+      <rect x="0" y="0" width="184" height="58" rx="8" fill="#1E293B" stroke="#34D399" stroke-opacity="0.35" stroke-width="1" />
+      <text x="10" y="21" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', sans-serif" font-weight="700" font-size="12" fill="#F8FAFC">实时双语字幕，无需 API 密钥。</text>
+      <text x="10" y="40" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="500" font-size="9.5" fill="#7DD3FC">Real-time bilingual subtitles,</text>
+      <text x="10" y="51" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="500" font-size="9.5" fill="#7DD3FC">with zero API keys required.</text>
+    </g>
+
+    <!-- Bottom Engine Pills -->
+    <g transform="translate(14, 188)">
+      <rect x="0" y="0" width="58" height="22" rx="6" fill="#0F172A" stroke="#1E293B" stroke-width="1" />
+      <text x="29" y="14" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="8.5" fill="#34D399">WebGPU</text>
+
+      <rect x="63" y="0" width="58" height="22" rx="6" fill="#0F172A" stroke="#1E293B" stroke-width="1" />
+      <text x="92" y="14" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="8.5" fill="#38BDF8">Whisper</text>
+
+      <rect x="126" y="0" width="58" height="22" rx="6" fill="#0F172A" stroke="#1E293B" stroke-width="1" />
+      <text x="155" y="14" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="8.5" fill="#CBD5E1">Chrome AI</text>
+    </g>
+  </g>
+</svg>
