@@ -52,7 +52,7 @@ Content Script (entrypoints/content.ts)
 
 ## Directory Layout
 
-- `wxt.config.ts` — WXT config, MV3 permissions (`tabCapture`, `offscreen`, `activeTab`, `scripting`), and CSP (`'wasm-unsafe-eval'`)
+- `wxt.config.ts` — WXT config, MV3 permissions (`tabCapture`, `offscreen`, `activeTab`, `storage`, `sidePanel`), and CSP (`'wasm-unsafe-eval'`)
 - `lib/messages.ts` — Shared message protocol (`ExtensionMessage`), language list, and config types
 - `lib/vad.ts` — Streaming Silero VAD v5 (`onnxruntime-web`) sentence-boundary chunker
 - `types/chrome-ai.d.ts` — Global TypeScript declarations for Chrome's Built-in `Translator` API
