@@ -540,8 +540,9 @@ async function handleStartCapture(
 }
 
 async function handleStopCapture() {
+  const seq = (captureRequestSeq = Math.max(captureRequestSeq + 1, Date.now()));
   await storageReady;
-  captureRequestSeq = Math.max(captureRequestSeq + 1, Date.now());
+  if (seq !== captureRequestSeq) return;
   const prevTabId = currentStatus.tabId;
 
   const stopMsg: ExtensionMessage = {
@@ -549,6 +550,7 @@ async function handleStopCapture() {
     type: 'STOP_CAPTURE',
   };
   await browser.runtime.sendMessage(stopMsg).catch(() => {});
+  if (seq !== captureRequestSeq) return;
 
   sendToTab(prevTabId, {
     target: 'content',

@@ -490,10 +490,7 @@ async function drainSpeechQueue() {
   }
 }
 
-async function stopCapture(emitIdle = true) {
-  const prevBgSessionId = activeBackgroundSessionId;
-  captureSessionId += 1;
-  activeBackgroundSessionId = undefined;
+async function teardownCaptureState() {
   isCapturing = false;
   activeTabId = null;
   activeConfig = null;
@@ -516,10 +513,18 @@ async function stopCapture(emitIdle = true) {
     mediaStream = null;
   }
 
-  if (audioCtx) {
-    await audioCtx.close().catch(() => {});
-    audioCtx = null;
+  const ctxToClose = audioCtx;
+  audioCtx = null;
+  if (ctxToClose) {
+    await ctxToClose.close().catch(() => {});
   }
+}
+
+async function stopCapture(emitIdle = true) {
+  const prevBgSessionId = activeBackgroundSessionId;
+  captureSessionId += 1;
+  activeBackgroundSessionId = undefined;
+  await teardownCaptureState();
 
   if (emitIdle) {
     notifyStatus('idle', 'Stopped.', undefined, undefined, prevBgSessionId);
@@ -532,10 +537,12 @@ async function startCapture(
   config: CaptureConfig,
   bgSessionId?: number,
 ) {
-  await stopCapture(false);
   const sessionId = ++captureSessionId;
   activeBackgroundSessionId = bgSessionId;
   const isStale = () => sessionId !== captureSessionId;
+
+  await teardownCaptureState();
+  if (isStale()) return;
 
   try {
     // Consume the tabCapture streamId immediately before downloading models,
