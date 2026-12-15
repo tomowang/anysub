@@ -1,4 +1,4 @@
-import * as ort from 'onnxruntime-web';
+import * as ort from 'onnxruntime-web/webgpu';
 
 const SAMPLE_RATE = 16000;
 export const VAD_FRAME_SAMPLES = 512; // 32ms at 16kHz
