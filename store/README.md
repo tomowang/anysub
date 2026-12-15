@@ -6,7 +6,7 @@ AnySub - Live Video Translator
 
 ## Summary
 
-Live bilingual subtitles and searchable transcripts for any video or audio tab — 100% private and offline on your device.
+Live bilingual subtitles and searchable transcripts for any tab — private on-device AI that works offline after model download.
 
 ## Description
 
@@ -14,7 +14,7 @@ Watch videos, online courses, livestreams, podcasts, and meetings in any languag
 
 FEATURES
 • Works on any browser tab — Generate live subtitles for videos, lectures, podcasts, livestreams, and meetings without muting playback.
-• 100% private and offline — Speech recognition and translation run directly on your device with no accounts, no API keys, and no cloud servers.
+• Private on-device AI — Speech recognition and translation run directly on your device with no accounts, no API keys, and no cloud servers; after first-run model and language-pack downloads, everything works offline.
 • Natural, real-time captions — Automatically detects speech pauses to display clean, readable sentences as people speak.
 • Floating subtitle overlay — Stays visible even in fullscreen video. Drag to move, resize from the corner, minimize, copy subtitles, or switch between Bilingual, Translated, and Original views in one click.
 • Customizable appearance — Adjust display mode, font size, and background transparency to match what you're watching.
@@ -34,7 +34,7 @@ REQUIREMENTS
 • Chrome 138 or newer is required for built-in offline translation (transcription-only mode works without translation packs).
 
 PRIVACY
-AnySub does not collect, store, or transmit any personal data, browsing history, or audio. All speech recognition, translation, settings, and transcripts stay locally on your device.
+AnySub does not collect or transmit any personal data, browsing history, or audio to external servers. All speech recognition and translation run locally on your device. Preferences and downloaded models stay in local browser storage, and the active session's transcript (including the tab's title and URL) is kept only in local browser session storage until cleared or the browser closes.
 
 SUPPORT & SOURCE CODE
 Free and open source. Report issues or request features at https://github.com/tomowang/anysub
@@ -82,9 +82,9 @@ Generate real-time local subtitles and transcripts for video and audio playing i
 - **tabCapture**: Captures audio from the active browser tab only after the user explicitly starts live subtitles, so speech can be transcribed and translated locally without muting tab playback.
 - **offscreen**: Keeps local audio processing, speech recognition, and offline translation running while the extension popup is closed.
 - **activeTab**: Grants temporary access to the current tab only when the user clicks the extension icon or presses the keyboard shortcut (`Alt+S`), enabling audio capture on that tab without requesting broader browsing permissions.
-- **storage**: Saves user preferences (languages, model choice, and subtitle appearance) and keeps the current session's transcript available locally on the user's device.
+- **storage**: Saves user preferences (languages, model choice, and subtitle appearance) in local storage and keeps the current session's transcript and active page metadata (title and URL) in local session storage on the user's device.
 - **sidePanel**: Displays the optional full-height searchable and exportable live transcript beside the active webpage.
-- **Host Permission (`<all_urls>`)**: Allows the extension to display the floating subtitle overlay on any website where the user plays video or audio, and to read the active page's title for transcript headers and exported filenames while a session is running. No page content or browsing data is collected or transmitted.
+- **Host Permission (`<all_urls>`)**: Allows the extension to display the floating subtitle overlay on any website where the user plays video or audio, and to read the active page's title and URL for transcript headers, session tracking, and exported filenames while a session is running. No page content or browsing data is collected or transmitted off the device.
 
 ## Data usage
 

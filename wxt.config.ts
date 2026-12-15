@@ -21,7 +21,7 @@ export default defineConfig({
   manifest: {
     name: 'AnySub - Live Video Translator',
     description:
-      'Live bilingual subtitles and searchable transcripts for any video or audio tab — 100% private and offline on your device.',
+      'Live bilingual subtitles and searchable transcripts for any tab — private on-device AI that works offline after model download.',
     permissions: ['tabCapture', 'offscreen', 'activeTab', 'storage', 'sidePanel'],
     commands: {
       'toggle-capture': {
