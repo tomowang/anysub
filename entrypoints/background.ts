@@ -422,7 +422,7 @@ async function formatStartCaptureError(err: unknown): Promise<string> {
 async function handleStartCapture(
   tabId: number,
   configOverride?: CaptureConfig,
-) {
+): Promise<{ ok: boolean; error?: string }> {
   const seq = (captureRequestSeq = Math.max(captureRequestSeq + 1, Date.now()));
 
   // Request tabCapture streamId immediately before any await so keyboard
@@ -457,14 +457,16 @@ async function handleStartCapture(
   broadcastStatus();
 
   try {
-    const [, , tabInfo, pageInfo, sidePanelOpen] = await Promise.all([
+    const [, , streamId, , tabInfo, pageInfo, sidePanelOpen] = await Promise.all([
       storageReady,
       transcriptReady,
+      streamIdPromise,
+      ensureOffscreenDocument(),
       browser.tabs.get(tabId).catch(() => undefined),
       getTabPageInfo(tabId),
       hasOpenSidePanel(),
     ]);
-    if (seq !== captureRequestSeq) return;
+    if (seq !== captureRequestSeq) return { ok: false, error: 'Cancelled' };
 
     const config = currentStatus.config;
 
@@ -510,12 +512,6 @@ async function handleStartCapture(
     });
     sendOverlaySuppressed(tabId, sidePanelOpen);
 
-    const [streamId] = await Promise.all([
-      streamIdPromise,
-      ensureOffscreenDocument(),
-    ]);
-    if (seq !== captureRequestSeq) return;
-
     const startMsg: ExtensionMessage = {
       target: 'offscreen',
       type: 'START_CAPTURE',
@@ -525,10 +521,11 @@ async function handleStartCapture(
       sessionId: seq,
     };
     await browser.runtime.sendMessage(startMsg);
+    return { ok: true };
   } catch (err) {
-    if (seq !== captureRequestSeq) return;
+    if (seq !== captureRequestSeq) return { ok: false, error: 'Cancelled' };
     const message = await formatStartCaptureError(err);
-    if (seq !== captureRequestSeq) return;
+    if (seq !== captureRequestSeq) return { ok: false, error: 'Cancelled' };
     currentStatus = {
       ...currentStatus,
       state: 'error',
@@ -536,6 +533,7 @@ async function handleStartCapture(
       message,
     };
     broadcastStatus();
+    return { ok: false, error: message };
   }
 }
 
@@ -766,8 +764,8 @@ export default defineBackground(() => {
         return;
       }
       case 'START_CAPTURE_REQUEST': {
-        void handleStartCapture(msg.tabId, msg.config).then(() => {
-          sendResponse({ ok: true });
+        void handleStartCapture(msg.tabId, msg.config).then((result) => {
+          sendResponse(result);
         });
         return true;
       }
