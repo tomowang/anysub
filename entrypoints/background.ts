@@ -25,6 +25,7 @@ import {
 
 const OVERLAY_SETTINGS_STORAGE_KEY = 'overlaySettings';
 const CAPTURE_CONFIG_STORAGE_KEY = 'captureConfig';
+const CAPTURE_STATUS_STORAGE_KEY = 'captureStatus';
 
 const VALID_LANG_CODES = new Set(SUPPORTED_LANGUAGES.map((l) => l.code));
 const VALID_MODEL_IDS = new Set<WhisperModelId>([
@@ -52,6 +53,7 @@ let currentStatus: StatusPayload = {
 
 let overlaySettings: OverlaySettings = { ...DEFAULT_OVERLAY_SETTINGS };
 let hasLiveConfigUpdate = false;
+let hasLiveStatusUpdate = false;
 let captureRequestSeq = 0;
 
 let transcriptSession: TranscriptSession = createEmptyTranscriptSession(
@@ -60,7 +62,6 @@ let transcriptSession: TranscriptSession = createEmptyTranscriptSession(
 );
 let nextEntryId = 1;
 let hasLiveTranscriptUpdate = false;
-let transcriptPersistTimer: ReturnType<typeof setTimeout> | null = null;
 const sidePanelPorts = new Set<ReturnType<typeof browser.runtime.connect>>();
 
 function sanitizeCaptureConfig(raw: unknown): CaptureConfig {
@@ -121,14 +122,103 @@ function sanitizeOverlaySettings(raw: unknown): OverlaySettings {
   return { displayMode, fontSize, opacity };
 }
 
-const storageReady = browser.storage.local
-  .get([OVERLAY_SETTINGS_STORAGE_KEY, CAPTURE_CONFIG_STORAGE_KEY])
-  .then((res) => {
-    overlaySettings = sanitizeOverlaySettings(res[OVERLAY_SETTINGS_STORAGE_KEY]);
-    if (!hasLiveConfigUpdate && res[CAPTURE_CONFIG_STORAGE_KEY]) {
+function sanitizeStoredStatus(
+  raw: unknown,
+  fallbackConfig: CaptureConfig,
+): StatusPayload {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      state: 'idle',
+      tabId: null,
+      config: fallbackConfig,
+      message: 'Ready',
+    };
+  }
+  const input = raw as Partial<StatusPayload>;
+  const state: CaptureState =
+    input.state === 'idle' ||
+    input.state === 'loading_models' ||
+    input.state === 'capturing' ||
+    input.state === 'error'
+      ? input.state
+      : 'idle';
+  const tabId =
+    typeof input.tabId === 'number' && Number.isFinite(input.tabId)
+      ? input.tabId
+      : null;
+  const message =
+    typeof input.message === 'string' && input.message.length > 0
+      ? input.message
+      : 'Ready';
+  const progress =
+    typeof input.progress === 'number' && Number.isFinite(input.progress)
+      ? input.progress
+      : undefined;
+  const device =
+    input.device === 'webgpu' || input.device === 'wasm'
+      ? input.device
+      : undefined;
+  return {
+    state,
+    tabId,
+    config: input.config ? sanitizeCaptureConfig(input.config) : fallbackConfig,
+    message,
+    progress,
+    device,
+  };
+}
+
+function persistStatusNow() {
+  void browser.storage.session
+    .set({ [CAPTURE_STATUS_STORAGE_KEY]: currentStatus })
+    .catch(() => {});
+}
+
+const storageReady = Promise.all([
+  browser.storage.local
+    .get([OVERLAY_SETTINGS_STORAGE_KEY, CAPTURE_CONFIG_STORAGE_KEY])
+    .catch(() => ({}) as Record<string, unknown>),
+  browser.storage.session
+    .get(CAPTURE_STATUS_STORAGE_KEY)
+    .catch(() => ({}) as Record<string, unknown>),
+  browser.runtime
+    .getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })
+    .catch(() => []),
+])
+  .then(([localRes, sessionRes, offscreenContexts]) => {
+    overlaySettings = sanitizeOverlaySettings(
+      localRes[OVERLAY_SETTINGS_STORAGE_KEY],
+    );
+    const savedConfig = localRes[CAPTURE_CONFIG_STORAGE_KEY]
+      ? sanitizeCaptureConfig(localRes[CAPTURE_CONFIG_STORAGE_KEY])
+      : currentStatus.config;
+
+    if (!hasLiveStatusUpdate && sessionRes[CAPTURE_STATUS_STORAGE_KEY]) {
+      const restored = sanitizeStoredStatus(
+        sessionRes[CAPTURE_STATUS_STORAGE_KEY],
+        savedConfig,
+      );
+      const isRestoredActive =
+        restored.state === 'capturing' || restored.state === 'loading_models';
+      if (isRestoredActive && offscreenContexts.length === 0) {
+        currentStatus = {
+          state: 'idle',
+          tabId: null,
+          config: hasLiveConfigUpdate ? currentStatus.config : savedConfig,
+          message: 'Ready',
+        };
+        persistStatusNow();
+      } else {
+        currentStatus = {
+          ...restored,
+          config: hasLiveConfigUpdate ? currentStatus.config : restored.config,
+        };
+      }
+      updateBadge(currentStatus.state);
+    } else if (!hasLiveConfigUpdate && localRes[CAPTURE_CONFIG_STORAGE_KEY]) {
       currentStatus = {
         ...currentStatus,
-        config: sanitizeCaptureConfig(res[CAPTURE_CONFIG_STORAGE_KEY]),
+        config: savedConfig,
       };
     }
   })
@@ -154,21 +244,9 @@ const transcriptReady = browser.storage.session
   .catch(() => {});
 
 function persistTranscriptNow() {
-  if (transcriptPersistTimer) {
-    clearTimeout(transcriptPersistTimer);
-    transcriptPersistTimer = null;
-  }
   void browser.storage.session
     .set({ [TRANSCRIPT_STORAGE_KEY]: transcriptSession })
     .catch(() => {});
-}
-
-function scheduleTranscriptPersist() {
-  if (transcriptPersistTimer) return;
-  transcriptPersistTimer = setTimeout(() => {
-    transcriptPersistTimer = null;
-    persistTranscriptNow();
-  }, 500);
 }
 
 function broadcastToSidePanel(msg: ExtensionMessage) {
@@ -257,6 +335,8 @@ function updateBadge(state: CaptureState) {
 }
 
 function broadcastStatus() {
+  hasLiveStatusUpdate = true;
+  persistStatusNow();
   updateBadge(currentStatus.state);
   const popupMsg: ExtensionMessage = {
     target: 'popup',
@@ -399,6 +479,7 @@ async function handleStartCapture(
 }
 
 async function handleStopCapture() {
+  await storageReady;
   captureRequestSeq += 1;
   const prevTabId = currentStatus.tabId;
 
@@ -429,63 +510,81 @@ export default defineBackground(() => {
   browser.runtime.onConnect.addListener((port) => {
     if (port.name !== SIDEPANEL_PORT_NAME) return;
     sidePanelPorts.add(port);
-    sendOverlaySuppressed(currentStatus.tabId, true);
+    void storageReady.then(() => {
+      if (sidePanelPorts.has(port)) {
+        sendOverlaySuppressed(currentStatus.tabId, true);
+      }
+    });
     port.onDisconnect.addListener(() => {
       sidePanelPorts.delete(port);
       if (sidePanelPorts.size === 0) {
-        sendOverlaySuppressed(currentStatus.tabId, false);
+        void storageReady.then(() => {
+          if (sidePanelPorts.size === 0) {
+            sendOverlaySuppressed(currentStatus.tabId, false);
+          }
+        });
       }
     });
   });
 
   browser.tabs.onUpdated.addListener((tabId, changeInfo) => {
-    if (
-      tabId === transcriptSession.tabId &&
-      typeof changeInfo.title === 'string' &&
-      changeInfo.title !== transcriptSession.tabTitle
-    ) {
-      transcriptSession = {
-        ...transcriptSession,
-        tabTitle: changeInfo.title,
-      };
-      scheduleTranscriptPersist();
-      broadcastToSidePanel({
-        target: 'sidepanel',
-        type: 'TRANSCRIPT_META_UPDATE',
-        meta: getTranscriptSessionMeta(transcriptSession),
-      });
-    }
+    if (typeof changeInfo.title !== 'string') return;
+    const nextTitle = changeInfo.title;
+    void transcriptReady.then(() => {
+      if (
+        tabId === transcriptSession.tabId &&
+        nextTitle !== transcriptSession.tabTitle
+      ) {
+        transcriptSession = {
+          ...transcriptSession,
+          tabTitle: nextTitle,
+        };
+        persistTranscriptNow();
+        broadcastToSidePanel({
+          target: 'sidepanel',
+          type: 'TRANSCRIPT_META_UPDATE',
+          meta: getTranscriptSessionMeta(transcriptSession),
+        });
+      }
+    });
   });
 
   browser.commands.onCommand.addListener((command, tab) => {
     if (command !== TOGGLE_CAPTURE_COMMAND) return;
-    if (
-      currentStatus.state === 'capturing' ||
-      currentStatus.state === 'loading_models'
-    ) {
-      void handleStopCapture();
-      return;
-    }
+    void storageReady.then(async () => {
+      if (
+        currentStatus.state === 'capturing' ||
+        currentStatus.state === 'loading_models'
+      ) {
+        await handleStopCapture();
+        return;
+      }
 
-    if (typeof tab?.id === 'number') {
-      void handleStartCapture(tab.id);
-      return;
-    }
+      if (typeof tab?.id === 'number') {
+        await handleStartCapture(tab.id);
+        return;
+      }
 
-    void browser.tabs
-      .query({ active: true, currentWindow: true })
-      .then(([activeTab]) => {
+      try {
+        const [activeTab] = await browser.tabs.query({
+          active: true,
+          currentWindow: true,
+        });
         if (typeof activeTab?.id === 'number') {
-          void handleStartCapture(activeTab.id);
+          await handleStartCapture(activeTab.id);
         }
-      })
-      .catch(() => {});
+      } catch {
+        // Ignore tab query errors
+      }
+    });
   });
 
   browser.tabs.onRemoved.addListener((removedTabId) => {
-    if (currentStatus.tabId === removedTabId && currentStatus.state !== 'idle') {
-      void handleStopCapture();
-    }
+    void storageReady.then(() => {
+      if (currentStatus.tabId === removedTabId && currentStatus.state !== 'idle') {
+        void handleStopCapture();
+      }
+    });
   });
 
   browser.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => {
@@ -601,16 +700,18 @@ export default defineBackground(() => {
         return true;
       }
       case 'OFFSCREEN_STATUS': {
-        const isTerminal = msg.state === 'idle' || msg.state === 'error';
-        currentStatus = {
-          ...currentStatus,
-          state: msg.state,
-          message: msg.message,
-          progress: msg.progress,
-          device: isTerminal ? undefined : (msg.device ?? currentStatus.device),
-          tabId: msg.state === 'idle' ? null : currentStatus.tabId,
-        };
-        broadcastStatus();
+        void storageReady.then(() => {
+          const isTerminal = msg.state === 'idle' || msg.state === 'error';
+          currentStatus = {
+            ...currentStatus,
+            state: msg.state,
+            message: msg.message,
+            progress: msg.progress,
+            device: isTerminal ? undefined : (msg.device ?? currentStatus.device),
+            tabId: msg.state === 'idle' ? null : currentStatus.tabId,
+          };
+          broadcastStatus();
+        });
         return;
       }
       case 'SUBTITLE_RESULT': {
@@ -621,42 +722,44 @@ export default defineBackground(() => {
           translated: msg.translated,
         });
 
-        const now = Date.now();
-        hasLiveTranscriptUpdate = true;
-        if (transcriptSession.startedAt === null) {
-          transcriptSession = {
-            ...transcriptSession,
-            startedAt: now,
-            tabId: msg.tabId,
+        void Promise.all([storageReady, transcriptReady]).then(() => {
+          const now = Date.now();
+          hasLiveTranscriptUpdate = true;
+          if (transcriptSession.startedAt === null) {
+            transcriptSession = {
+              ...transcriptSession,
+              startedAt: now,
+              tabId: msg.tabId,
+              sourceLang: currentStatus.config.sourceLang,
+              targetLang: currentStatus.config.targetLang,
+            };
+          }
+
+          const entry: TranscriptEntry = {
+            id: nextEntryId++,
+            timestamp: now,
+            elapsedMs: Math.max(0, now - (transcriptSession.startedAt ?? now)),
+            original: msg.original,
+            translated: msg.translated,
             sourceLang: currentStatus.config.sourceLang,
             targetLang: currentStatus.config.targetLang,
           };
-        }
 
-        const entry: TranscriptEntry = {
-          id: nextEntryId++,
-          timestamp: now,
-          elapsedMs: Math.max(0, now - (transcriptSession.startedAt ?? now)),
-          original: msg.original,
-          translated: msg.translated,
-          sourceLang: currentStatus.config.sourceLang,
-          targetLang: currentStatus.config.targetLang,
-        };
+          transcriptSession.entries.push(entry);
+          if (transcriptSession.entries.length > MAX_TRANSCRIPT_ENTRIES) {
+            transcriptSession.entries.splice(
+              0,
+              transcriptSession.entries.length - MAX_TRANSCRIPT_ENTRIES,
+            );
+          }
+          persistTranscriptNow();
 
-        transcriptSession.entries.push(entry);
-        if (transcriptSession.entries.length > MAX_TRANSCRIPT_ENTRIES) {
-          transcriptSession.entries.splice(
-            0,
-            transcriptSession.entries.length - MAX_TRANSCRIPT_ENTRIES,
-          );
-        }
-        scheduleTranscriptPersist();
-
-        broadcastToSidePanel({
-          target: 'sidepanel',
-          type: 'TRANSCRIPT_APPEND',
-          entry,
-          meta: getTranscriptSessionMeta(transcriptSession),
+          broadcastToSidePanel({
+            target: 'sidepanel',
+            type: 'TRANSCRIPT_APPEND',
+            entry,
+            meta: getTranscriptSessionMeta(transcriptSession),
+          });
         });
         return;
       }
