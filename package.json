@@ -1,6 +1,6 @@
 {
   "name": "anysub",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "Real-time local video speech recognition (Whisper) and translation (Chrome Built-in Translator API)",
   "type": "module",

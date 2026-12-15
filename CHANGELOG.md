@@ -5,6 +5,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-16
+
+### Bug Fixes
+
+- **background**: Update transcript URL even when tab title already matches ([3acebf2](https://github.com/tomowang/anysub/commit/3acebf260a78bc32acb4a7a141fc683702fb84c6))
+- **background**: Prefer saved config over stale idle status on worker wake ([437188d](https://github.com/tomowang/anysub/commit/437188dc68f2441ed095733bc6deff8c1fb631fe))
+- **background**: Validate capture start before replacing transcript ([4533740](https://github.com/tomowang/anysub/commit/4533740d30c518ce6971dcf9c15a2021e7b8474e))
+- **capture**: Prevent start/stop overlap races across offscreen and background ([d25a63e](https://github.com/tomowang/anysub/commit/d25a63e394f7a20b6a035f5dc338fbd119b21039))
+- **capture**: Sync page metadata via content script and clarify activeTab error ([4a2c831](https://github.com/tomowang/anysub/commit/4a2c83158f30d747b9c139e8d485e7418fd185ba))
+- **sidepanel**: Avoid duplicate scrollToEntry on search navigation ([aec0855](https://github.com/tomowang/anysub/commit/aec085545e552f2a092cc035dddcfabd956e6197))
+- **pipeline**: Serialize offscreen creation and surface fatal errors ([6a95b25](https://github.com/tomowang/anysub/commit/6a95b257e5fe763061f076b99b8e5662db6072b1))
+- **popup**: Move overlay settings sendMessage out of setState updater ([97c4078](https://github.com/tomowang/anysub/commit/97c4078928ea04a0d3505c9d85bc491e844cc940))
+- **ui**: Abort in-flight translator pre-warm when stopping capture ([6d5c09a](https://github.com/tomowang/anysub/commit/6d5c09ae5b992b304661504667a5ec9b717dc07a))
+- **content**: Clean up listeners on invalidation and defer initial sync ([5ecefad](https://github.com/tomowang/anysub/commit/5ecefad2ddea37a34f2916f11aef5d35f4ecf813))
+- **popup**: Replace placeholder default popup title ([c55c805](https://github.com/tomowang/anysub/commit/c55c8051f2208377bc9030986d89dc0c63b39838))
+- **offscreen**: Guard stale capture sessions and dispose whisper pipelines ([9564b1b](https://github.com/tomowang/anysub/commit/9564b1b44dc96516b740ffc27b7f75a8ba70a6ff))
+- **vad**: Defer state tensor disposal during in-flight inference ([86156f9](https://github.com/tomowang/anysub/commit/86156f908d2914a2249b6c022b9398719ced5e24))
+- **background**: Persist capture status across service worker restarts ([fa1a014](https://github.com/tomowang/anysub/commit/fa1a0147eda2bc21d2f505f67c67f069d2c948be))
+
+### Performance
+
+- **audio**: Add butterworth low-pass anti-aliasing filter before downsampling ([a0c4430](https://github.com/tomowang/anysub/commit/a0c4430379660966c0c8c7eedb6d9ceb957d4d8b))
+
+### Documentation
+
+- **store**: Clarify first-run model downloads and local session storage ([11843fd](https://github.com/tomowang/anysub/commit/11843fd5dd93d6fb1ca7b3cfdb6b9879590295ee))
+- **store**: Rewrite listing and manifest description for end users ([47beda6](https://github.com/tomowang/anysub/commit/47beda67e07c4dc5da80ef761b42ce58494c4ae2))
+
+### Build
+
+- **ort**: Deduplicate onnxruntime-web and unused wasm assets ([a20a90f](https://github.com/tomowang/anysub/commit/a20a90ff3386955c89880667ff62a265ef0fcb54))
+
+### Miscellaneous Tasks
+
+- Clean up vad overlap, clipboard fallback, scripts, and docs ([a61d966](https://github.com/tomowang/anysub/commit/a61d966542cdfccdfcef5eda87aac83a4fc23b4a))
+
 ## [0.1.1] - 2026-12-12
 
 ### Bug Fixes
