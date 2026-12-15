@@ -561,15 +561,21 @@ export default function App() {
   const handlePrevMatch = useCallback(() => {
     if (matchIds.length === 0) return;
     const nextIdx = (clampedMatchIdx - 1 + matchIds.length) % matchIds.length;
-    setActiveMatchIdx(nextIdx);
-    scrollToEntry(matchIds[nextIdx] ?? null);
+    if (nextIdx === clampedMatchIdx) {
+      scrollToEntry(matchIds[nextIdx] ?? null);
+    } else {
+      setActiveMatchIdx(nextIdx);
+    }
   }, [matchIds, clampedMatchIdx, scrollToEntry]);
 
   const handleNextMatch = useCallback(() => {
     if (matchIds.length === 0) return;
     const nextIdx = (clampedMatchIdx + 1) % matchIds.length;
-    setActiveMatchIdx(nextIdx);
-    scrollToEntry(matchIds[nextIdx] ?? null);
+    if (nextIdx === clampedMatchIdx) {
+      scrollToEntry(matchIds[nextIdx] ?? null);
+    } else {
+      setActiveMatchIdx(nextIdx);
+    }
   }, [matchIds, clampedMatchIdx, scrollToEntry]);
 
   const handleSearchKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
