@@ -193,7 +193,8 @@ const storageReady = Promise.all([
     overlaySettings = sanitizeOverlaySettings(
       localRes[OVERLAY_SETTINGS_STORAGE_KEY],
     );
-    const savedConfig = localRes[CAPTURE_CONFIG_STORAGE_KEY]
+    const hasSavedConfig = Boolean(localRes[CAPTURE_CONFIG_STORAGE_KEY]);
+    const savedConfig = hasSavedConfig
       ? sanitizeCaptureConfig(localRes[CAPTURE_CONFIG_STORAGE_KEY])
       : currentStatus.config;
 
@@ -224,11 +225,17 @@ const storageReady = Promise.all([
       } else {
         currentStatus = {
           ...restored,
-          config: hasLiveConfigUpdate ? currentStatus.config : restored.config,
+          config: hasLiveConfigUpdate
+            ? currentStatus.config
+            : isRestoredActive
+              ? restored.config
+              : hasSavedConfig
+                ? savedConfig
+                : restored.config,
         };
       }
       updateBadge(currentStatus.state);
-    } else if (!hasLiveConfigUpdate && localRes[CAPTURE_CONFIG_STORAGE_KEY]) {
+    } else if (!hasLiveConfigUpdate && hasSavedConfig) {
       currentStatus = {
         ...currentStatus,
         config: savedConfig,
