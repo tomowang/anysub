@@ -68,6 +68,11 @@ export class SileroVADChunker {
   private activeSpeechFrameCount = 0;
   private silenceFrameCount = 0;
 
+  private inFlightInfer: Promise<void> | null = null;
+  private pendingReset = false;
+  private released = false;
+  private resetEpoch = 0;
+
   private constructor(
     session: ort.InferenceSession,
     options: SileroVADOptions,
@@ -108,7 +113,10 @@ export class SileroVADChunker {
     return new SileroVADChunker(session, options);
   }
 
-  private async inferSpeechProb(frame: Float32Array): Promise<number> {
+  private async inferSpeechProb(frame: Float32Array): Promise<number | null> {
+    if (this.released) return null;
+
+    const epoch = this.resetEpoch;
     const withContext = new Float32Array(CONTEXT_SAMPLES + frame.length);
     withContext.set(this.context, 0);
     withContext.set(frame, CONTEXT_SAMPLES);
@@ -119,26 +127,57 @@ export class SileroVADChunker {
       withContext.length,
     ]);
 
-    const outputs = await this.session.run({
-      input: inputTensor,
-      state: this.state,
-      sr: this.srTensor,
+    let resolveInFlight!: () => void;
+    this.inFlightInfer = new Promise<void>((resolve) => {
+      resolveInFlight = resolve;
     });
 
-    inputTensor.dispose();
+    try {
+      const outputs = await this.session.run({
+        input: inputTensor,
+        state: this.state,
+        sr: this.srTensor,
+      });
 
-    const nextState = outputs['stateN'];
-    const probTensor = outputs['output'];
-    if (!nextState || !probTensor) {
-      throw new Error('Silero VAD returned unexpected output tensors');
+      const nextState = outputs['stateN'];
+      const probTensor = outputs['output'];
+      if (!nextState || !probTensor) {
+        nextState?.dispose();
+        probTensor?.dispose();
+        throw new Error('Silero VAD returned unexpected output tensors');
+      }
+
+      if (this.released) {
+        nextState.dispose();
+        probTensor.dispose();
+        return null;
+      }
+
+      if (this.pendingReset || epoch !== this.resetEpoch) {
+        nextState.dispose();
+        probTensor.dispose();
+        this.state.dispose();
+        this.state = createZeroState();
+        this.pendingReset = false;
+        return null;
+      }
+
+      this.state.dispose();
+      this.state = nextState;
+
+      const prob = Number(probTensor.data[0] ?? 0);
+      probTensor.dispose();
+      return prob;
+    } finally {
+      inputTensor.dispose();
+      if (this.pendingReset && !this.released) {
+        this.state.dispose();
+        this.state = createZeroState();
+        this.pendingReset = false;
+      }
+      this.inFlightInfer = null;
+      resolveInFlight();
     }
-
-    this.state.dispose();
-    this.state = nextState;
-
-    const prob = Number(probTensor.data[0] ?? 0);
-    probTensor.dispose();
-    return prob;
   }
 
   /**
@@ -147,7 +186,11 @@ export class SileroVADChunker {
    * is reached, otherwise returns null.
    */
   async processFrame(frame: Float32Array): Promise<Float32Array | null> {
+    const epoch = this.resetEpoch;
     const prob = await this.inferSpeechProb(frame);
+    if (prob === null || this.released || epoch !== this.resetEpoch) {
+      return null;
+    }
 
     if (!this.isSpeaking) {
       this.preSpeechBuffer.push(frame);
@@ -226,17 +269,31 @@ export class SileroVADChunker {
   }
 
   reset(): void {
-    this.state.dispose();
-    this.state = createZeroState();
+    this.resetEpoch += 1;
     this.context = new Float32Array(CONTEXT_SAMPLES);
     this.preSpeechBuffer = [];
     this.speechFrames = [];
     this.isSpeaking = false;
     this.activeSpeechFrameCount = 0;
     this.silenceFrameCount = 0;
+
+    if (this.inFlightInfer) {
+      this.pendingReset = true;
+    } else if (!this.released) {
+      this.pendingReset = false;
+      this.state.dispose();
+      this.state = createZeroState();
+    }
   }
 
   async release(): Promise<void> {
+    if (this.released) return;
+    this.released = true;
+    this.resetEpoch += 1;
+    this.pendingReset = false;
+    if (this.inFlightInfer) {
+      await this.inFlightInfer.catch(() => {});
+    }
     this.state.dispose();
     this.srTensor.dispose();
     await this.session.release();
