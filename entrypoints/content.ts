@@ -432,7 +432,7 @@ function canReparentInto(el: Element): boolean {
 
 export default defineContentScript({
   matches: ['<all_urls>'],
-  main() {
+  main(ctx) {
     let hostEl: HTMLDivElement | null = null;
     let boxEl: HTMLDivElement | null = null;
     let headerEl: HTMLDivElement | null = null;
@@ -639,7 +639,7 @@ export default defineContentScript({
       header.addEventListener('pointerup', endDrag);
       header.addEventListener('pointercancel', endDrag);
 
-      window.addEventListener('resize', clampBounds);
+      ctx.addEventListener(window, 'resize', clampBounds);
     }
 
     function setupResizing(
@@ -1044,6 +1044,31 @@ export default defineContentScript({
       setMinimized(isMinimized);
       setupDragging(boxEl, headerEl);
       setupResizing(boxEl, listEl, resizeHandleEl);
+
+      // Lazily sync settings & suppression state only when overlay is actually activated
+      const getSettingsMsg: ExtensionMessage = {
+        target: 'background',
+        type: 'GET_OVERLAY_SETTINGS',
+      };
+      browser.runtime
+        .sendMessage(getSettingsMsg)
+        .then((res: OverlaySettings | undefined) => {
+          if (res) applyOverlaySettings(res);
+        })
+        .catch(() => {});
+
+      const getSuppressedMsg: ExtensionMessage = {
+        target: 'background',
+        type: 'GET_OVERLAY_SUPPRESSED',
+      };
+      browser.runtime
+        .sendMessage(getSuppressedMsg)
+        .then((res: { suppressed?: boolean } | undefined) => {
+          if (typeof res?.suppressed === 'boolean') {
+            setOverlaySuppressed(res.suppressed);
+          }
+        })
+        .catch(() => {});
     }
 
     function showPlaceholderIfEmpty() {
@@ -1105,9 +1130,14 @@ export default defineContentScript({
     }
 
     const handleFullscreenChange = () => syncOverlayLayer(true);
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
-    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
-    document.addEventListener(
+    ctx.addEventListener(document, 'fullscreenchange', handleFullscreenChange);
+    ctx.addEventListener(
+      document,
+      'webkitfullscreenchange',
+      handleFullscreenChange,
+    );
+    ctx.addEventListener(
+      document,
       'toggle',
       (e: Event) => {
         if (!hostEl || e.target === hostEl || !isOverlayVisible()) return;
@@ -1118,31 +1148,7 @@ export default defineContentScript({
       true,
     );
 
-    const getSettingsMsg: ExtensionMessage = {
-      target: 'background',
-      type: 'GET_OVERLAY_SETTINGS',
-    };
-    browser.runtime
-      .sendMessage(getSettingsMsg)
-      .then((res: OverlaySettings | undefined) => {
-        if (res) applyOverlaySettings(res);
-      })
-      .catch(() => {});
-
-    const getSuppressedMsg: ExtensionMessage = {
-      target: 'background',
-      type: 'GET_OVERLAY_SUPPRESSED',
-    };
-    browser.runtime
-      .sendMessage(getSuppressedMsg)
-      .then((res: { suppressed?: boolean } | undefined) => {
-        if (typeof res?.suppressed === 'boolean') {
-          setOverlaySuppressed(res.suppressed);
-        }
-      })
-      .catch(() => {});
-
-    browser.runtime.onMessage.addListener((rawMsg: unknown) => {
+    const onMessage = (rawMsg: unknown) => {
       const msg = rawMsg as ExtensionMessage | undefined;
       if (!msg || msg.target !== 'content') return;
 
@@ -1178,7 +1184,7 @@ export default defineContentScript({
             waveIdleTimeout = null;
             startWaveDecay();
           }, 180);
-        } else if (boxEl) {
+        } else if (boxEl && isOverlayVisible() && !isSuppressed) {
           if (waveIdleTimeout) {
             clearTimeout(waveIdleTimeout);
             waveIdleTimeout = null;
@@ -1199,6 +1205,21 @@ export default defineContentScript({
           translated: msg.translated,
         });
       }
+    };
+
+    browser.runtime.onMessage.addListener(onMessage);
+
+    ctx.onInvalidated(() => {
+      browser.runtime.onMessage.removeListener(onMessage);
+      stopWaveTimers();
+      if (copyFeedbackTimer) {
+        clearTimeout(copyFeedbackTimer);
+        copyFeedbackTimer = null;
+      }
+      dismissTopLayer();
+      hostEl?.remove();
+      hostEl = null;
+      boxEl = null;
     });
   },
 });
