@@ -596,16 +596,23 @@ export default defineBackground(() => {
   });
 
   browser.tabs.onUpdated.addListener((tabId, changeInfo) => {
-    if (typeof changeInfo.title !== 'string') return;
-    const nextTitle = changeInfo.title;
+    const nextTitle =
+      typeof changeInfo.title === 'string' ? changeInfo.title.trim() : '';
+    const nextUrl =
+      typeof changeInfo.url === 'string' ? changeInfo.url.trim() : '';
+    if (!nextTitle && !nextUrl) return;
     void transcriptReady.then(() => {
+      if (tabId !== transcriptSession.tabId) return;
+      const updatedTitle = nextTitle || transcriptSession.tabTitle;
+      const updatedUrl = nextUrl || transcriptSession.tabUrl;
       if (
-        tabId === transcriptSession.tabId &&
-        nextTitle !== transcriptSession.tabTitle
+        updatedTitle !== transcriptSession.tabTitle ||
+        updatedUrl !== transcriptSession.tabUrl
       ) {
         transcriptSession = {
           ...transcriptSession,
-          tabTitle: nextTitle,
+          tabTitle: updatedTitle,
+          tabUrl: updatedUrl,
         };
         persistTranscriptNow();
         broadcastToSidePanel({
@@ -749,16 +756,20 @@ export default defineBackground(() => {
         const senderTabId = sender.tab?.id;
         if (typeof senderTabId !== 'number') return;
         const nextTitle = msg.title.trim();
-        if (!nextTitle) return;
+        const nextUrl = msg.url.trim();
+        if (!nextTitle && !nextUrl) return;
         void transcriptReady.then(() => {
+          if (senderTabId !== transcriptSession.tabId) return;
+          const updatedTitle = nextTitle || transcriptSession.tabTitle;
+          const updatedUrl = nextUrl || transcriptSession.tabUrl;
           if (
-            senderTabId === transcriptSession.tabId &&
-            nextTitle !== transcriptSession.tabTitle
+            updatedTitle !== transcriptSession.tabTitle ||
+            updatedUrl !== transcriptSession.tabUrl
           ) {
             transcriptSession = {
               ...transcriptSession,
-              tabTitle: nextTitle,
-              tabUrl: msg.url || transcriptSession.tabUrl,
+              tabTitle: updatedTitle,
+              tabUrl: updatedUrl,
             };
             persistTranscriptNow();
             broadcastToSidePanel({
