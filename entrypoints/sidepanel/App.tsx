@@ -324,6 +324,7 @@ export default function App() {
   const isFollowingRef = useRef(true);
   const copyAllTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyEntryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startAbortRef = useRef<AbortController | null>(null);
 
   const isRunning =
     status.state === 'capturing' ||
@@ -429,11 +430,12 @@ export default function App() {
     };
   }, []);
 
-  // Cleanup copy feedback timers on unmount
+  // Cleanup copy feedback timers and in-flight pre-warm on unmount
   useEffect(() => {
     return () => {
       if (copyAllTimerRef.current) clearTimeout(copyAllTimerRef.current);
       if (copyEntryTimerRef.current) clearTimeout(copyEntryTimerRef.current);
+      startAbortRef.current?.abort();
     };
   }, []);
 
@@ -660,6 +662,8 @@ export default function App() {
   async function handleStartCapture() {
     setLocalError(null);
     setIsStarting(true);
+    const controller = new AbortController();
+    startAbortRef.current = controller;
 
     try {
       const { sourceLang, targetLang, modelId, quantization } = status.config;
@@ -679,6 +683,7 @@ export default function App() {
           sourceLanguage: sourceLang,
           targetLanguage: targetLang,
         });
+        if (controller.signal.aborted) return;
 
         if (avail === 'unavailable') {
           throw new Error(
@@ -691,14 +696,18 @@ export default function App() {
           const tempTranslator = await TranslatorAPI.create({
             sourceLanguage: sourceLang,
             targetLanguage: targetLang,
+            signal: controller.signal,
             monitor(m) {
               m.addEventListener('downloadprogress', (e) => {
-                setPrewarmProgress(Math.round(e.loaded * 100));
+                if (!controller.signal.aborted) {
+                  setPrewarmProgress(Math.round(e.loaded * 100));
+                }
               });
             },
           });
           tempTranslator.destroy();
           setPrewarmProgress(null);
+          if (controller.signal.aborted) return;
         }
       }
 
@@ -706,6 +715,7 @@ export default function App() {
         active: true,
         currentWindow: true,
       });
+      if (controller.signal.aborted) return;
 
       if (!tab?.id) {
         throw new Error('No active tab found in this window.');
@@ -729,13 +739,24 @@ export default function App() {
       await browser.runtime.sendMessage(msg);
     } catch (err) {
       setPrewarmProgress(null);
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError')
+      ) {
+        return;
+      }
       setLocalError(err instanceof Error ? err.message : 'Failed to start');
     } finally {
+      if (startAbortRef.current === controller) {
+        startAbortRef.current = null;
+      }
       setIsStarting(false);
     }
   }
 
   async function handleStopCapture() {
+    startAbortRef.current?.abort();
+    setPrewarmProgress(null);
     setLocalError(null);
     const msg: ExtensionMessage = {
       target: 'background',

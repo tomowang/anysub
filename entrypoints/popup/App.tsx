@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_OVERLAY_SETTINGS,
   SUPPORTED_LANGUAGES,
@@ -98,6 +98,13 @@ export default function App() {
   const [prewarmProgress, setPrewarmProgress] = useState<number | null>(null);
   const [isStarting, setIsStarting] = useState(false);
   const [currentWindowId, setCurrentWindowId] = useState<number | null>(null);
+  const startAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      startAbortRef.current?.abort();
+    };
+  }, []);
 
   // Settings tab state
   const [overlaySettings, setOverlaySettings] = useState<OverlaySettings>(
@@ -301,6 +308,8 @@ export default function App() {
   async function handleStart() {
     setLocalError(null);
     setIsStarting(true);
+    const controller = new AbortController();
+    startAbortRef.current = controller;
 
     try {
       // 1. Pre-warm / download Chrome Translator language pack inside user gesture
@@ -316,6 +325,7 @@ export default function App() {
           sourceLanguage: sourceLang,
           targetLanguage: targetLang,
         });
+        if (controller.signal.aborted) return;
 
         if (avail === 'unavailable') {
           throw new Error(
@@ -328,14 +338,18 @@ export default function App() {
           const tempTranslator = await TranslatorAPI.create({
             sourceLanguage: sourceLang,
             targetLanguage: targetLang,
+            signal: controller.signal,
             monitor(m) {
               m.addEventListener('downloadprogress', (e) => {
-                setPrewarmProgress(Math.round(e.loaded * 100));
+                if (!controller.signal.aborted) {
+                  setPrewarmProgress(Math.round(e.loaded * 100));
+                }
               });
             },
           });
           tempTranslator.destroy();
           setPrewarmProgress(null);
+          if (controller.signal.aborted) return;
           setApiStatus('available');
         }
       }
@@ -345,6 +359,7 @@ export default function App() {
         active: true,
         currentWindow: true,
       });
+      if (controller.signal.aborted) return;
 
       if (!tab?.id) {
         throw new Error('No active tab found.');
@@ -367,13 +382,24 @@ export default function App() {
       await browser.runtime.sendMessage(msg);
     } catch (err) {
       setPrewarmProgress(null);
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError')
+      ) {
+        return;
+      }
       setLocalError(err instanceof Error ? err.message : 'Failed to start');
     } finally {
+      if (startAbortRef.current === controller) {
+        startAbortRef.current = null;
+      }
       setIsStarting(false);
     }
   }
 
   async function handleStop() {
+    startAbortRef.current?.abort();
+    setPrewarmProgress(null);
     setLocalError(null);
     const msg: ExtensionMessage = {
       target: 'background',
