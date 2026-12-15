@@ -110,6 +110,7 @@ export default function App() {
   const [overlaySettings, setOverlaySettings] = useState<OverlaySettings>(
     DEFAULT_OVERLAY_SETTINGS,
   );
+  const overlaySettingsRef = useRef<OverlaySettings>(DEFAULT_OVERLAY_SETTINGS);
   const [toggleShortcut, setToggleShortcut] = useState<string>('');
   const [whisperModels, setWhisperModels] = useState<CachedWhisperModel[]>([]);
   const [isLoadingSettings, setIsLoadingSettings] = useState(false);
@@ -117,16 +118,15 @@ export default function App() {
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const updateOverlaySettings = useCallback((patch: Partial<OverlaySettings>) => {
-    setOverlaySettings((prev) => {
-      const next: OverlaySettings = { ...prev, ...patch };
-      const msg: ExtensionMessage = {
-        target: 'background',
-        type: 'UPDATE_OVERLAY_SETTINGS',
-        settings: next,
-      };
-      browser.runtime.sendMessage(msg).catch(() => {});
-      return next;
-    });
+    const next: OverlaySettings = { ...overlaySettingsRef.current, ...patch };
+    overlaySettingsRef.current = next;
+    setOverlaySettings(next);
+    const msg: ExtensionMessage = {
+      target: 'background',
+      type: 'UPDATE_OVERLAY_SETTINGS',
+      settings: next,
+    };
+    browser.runtime.sendMessage(msg).catch(() => {});
   }, []);
 
   const refreshModels = useCallback(async () => {
@@ -175,7 +175,10 @@ export default function App() {
     browser.runtime
       .sendMessage(getSettingsMsg)
       .then((res: OverlaySettings | undefined) => {
-        if (res) setOverlaySettings(res);
+        if (res) {
+          overlaySettingsRef.current = res;
+          setOverlaySettings(res);
+        }
       })
       .catch(() => {});
 
@@ -194,6 +197,7 @@ export default function App() {
       if (msg.type === 'STATUS_UPDATE') {
         setStatus(msg.status);
       } else if (msg.type === 'OVERLAY_SETTINGS_UPDATE') {
+        overlaySettingsRef.current = msg.settings;
         setOverlaySettings(msg.settings);
       }
     };
