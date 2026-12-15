@@ -317,19 +317,33 @@ function broadcastOverlaySettings(senderTabId?: number) {
   browser.runtime.sendMessage(popupMsg).catch(() => {});
 }
 
+let creatingOffscreenPromise: Promise<void> | null = null;
+
 async function ensureOffscreenDocument(): Promise<void> {
-  const existingContexts = await browser.runtime.getContexts({
-    contextTypes: ['OFFSCREEN_DOCUMENT'],
-  });
+  if (creatingOffscreenPromise) {
+    return creatingOffscreenPromise;
+  }
 
-  if (existingContexts.length > 0) return;
+  creatingOffscreenPromise = (async () => {
+    const existingContexts = await browser.runtime.getContexts({
+      contextTypes: ['OFFSCREEN_DOCUMENT'],
+    });
 
-  await browser.offscreen.createDocument({
-    url: 'offscreen.html',
-    reasons: ['USER_MEDIA', 'AUDIO_PLAYBACK'],
-    justification:
-      'Capture tab audio for local Whisper speech recognition and Chrome Built-in Translator',
-  });
+    if (existingContexts.length > 0) return;
+
+    await browser.offscreen.createDocument({
+      url: 'offscreen.html',
+      reasons: ['USER_MEDIA', 'AUDIO_PLAYBACK'],
+      justification:
+        'Capture tab audio for local Whisper speech recognition and Chrome Built-in Translator',
+    });
+  })();
+
+  try {
+    await creatingOffscreenPromise;
+  } finally {
+    creatingOffscreenPromise = null;
+  }
 }
 
 function updateBadge(state: CaptureState) {
@@ -665,22 +679,31 @@ export default defineBackground(() => {
           typeof msg.windowId === 'number'
             ? msg.windowId
             : sender.tab?.windowId;
-        if (typeof windowId === 'number') {
-          void browser.sidePanel
-            .open({ windowId })
-            .then(() => {
-              sendOverlaySuppressed(currentStatus.tabId, true);
-              if (
-                typeof sender.tab?.id === 'number' &&
-                sender.tab.id !== currentStatus.tabId
-              ) {
-                sendOverlaySuppressed(sender.tab.id, true);
-              }
-            })
-            .catch(() => {});
+        if (typeof windowId !== 'number') {
+          sendResponse({ ok: false, error: 'No target window available' });
+          return;
         }
-        sendResponse({ ok: true });
-        return;
+        void browser.sidePanel
+          .open({ windowId })
+          .then(() => {
+            sendOverlaySuppressed(currentStatus.tabId, true);
+            if (
+              typeof sender.tab?.id === 'number' &&
+              sender.tab.id !== currentStatus.tabId
+            ) {
+              sendOverlaySuppressed(sender.tab.id, true);
+            }
+            sendResponse({ ok: true });
+          })
+          .catch((err: unknown) => {
+            const error =
+              err instanceof Error
+                ? err.message
+                : 'Failed to open side panel';
+            console.warn('[AnySub Background] sidePanel.open failed:', error);
+            sendResponse({ ok: false, error });
+          });
+        return true;
       }
       case 'START_CAPTURE_REQUEST': {
         void handleStartCapture(msg.tabId, msg.config).then(() => {

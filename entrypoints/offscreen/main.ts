@@ -39,6 +39,7 @@ type ASRPipeline = ((
 
 const MAX_VAD_FRAMES_QUEUED = 200; // ~6.4s safety cap
 const MAX_PENDING_SEGMENTS = 3; // Cap queued sentences to keep live latency low
+const MAX_CONSECUTIVE_SPEECH_ERRORS = 3;
 const SILENCE_RMS_THRESHOLD = 0.005;
 const AUDIO_LEVEL_INTERVAL_MS = 80;
 
@@ -59,6 +60,7 @@ let isRunningVad = false;
 
 let speechSegmentQueue: Float32Array[] = [];
 let isTranscribing = false;
+let consecutiveSpeechErrors = 0;
 
 let isCapturing = false;
 let captureSessionId = 0;
@@ -464,10 +466,22 @@ async function drainSpeechQueue() {
         translated: translatedText,
         sessionId: bgSessionId,
       };
+      consecutiveSpeechErrors = 0;
       await browser.runtime.sendMessage(msg);
     }
   } catch (err) {
     console.error('[AnySub Offscreen] Inference/translation error:', err);
+    if (isCapturing && sessionId === captureSessionId) {
+      consecutiveSpeechErrors += 1;
+      if (consecutiveSpeechErrors >= MAX_CONSECUTIVE_SPEECH_ERRORS) {
+        const message =
+          err instanceof Error
+            ? `Transcription failed: ${err.message}`
+            : 'Repeated transcription/translation errors';
+        await stopCapture(false);
+        notifyStatus('error', message, undefined, undefined, bgSessionId);
+      }
+    }
   } finally {
     isTranscribing = false;
     if (isCapturing && speechSegmentQueue.length > 0) {
@@ -488,6 +502,7 @@ async function stopCapture(emitIdle = true) {
   wasAudioActive = false;
   vadFrameQueue = [];
   speechSegmentQueue = [];
+  consecutiveSpeechErrors = 0;
   vad?.reset();
 
   if (workletNode) {
