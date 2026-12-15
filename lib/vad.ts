@@ -241,17 +241,16 @@ export class SileroVADChunker {
         ? concatFrames(this.speechFrames.slice(0, endIndex))
         : null;
 
-      this.isSpeaking = false;
-      this.speechFrames = [];
-      this.preSpeechBuffer = [];
-      this.activeSpeechFrameCount = 0;
-      this.silenceFrameCount = 0;
-
       // If we hit hard cap mid-speech, keep the last 2 frames in preSpeechBuffer
       // so the next segment starts smoothly without a gap
-      if (hitHardCap && !hitSentencePause) {
-        this.preSpeechBuffer.push(frame);
-      }
+      const overlapFrames =
+        hitHardCap && !hitSentencePause ? this.speechFrames.slice(-2) : [];
+
+      this.isSpeaking = false;
+      this.speechFrames = [];
+      this.preSpeechBuffer = overlapFrames;
+      this.activeSpeechFrameCount = 0;
+      this.silenceFrameCount = 0;
 
       return segment;
     }

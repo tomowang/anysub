@@ -9,9 +9,7 @@ AnySub is a Chrome Extension (Manifest V3) built with **WXT**, **React 19**, and
 - **Voice Activity Detection (VAD)**: Silero VAD v5 (`lib/vad.ts` via `onnxruntime-web`) for sentence-boundary chunking with soft/hard duration caps
 - **Speech Recognition (ASR)**: `@huggingface/transformers` (Whisper ONNX via WebGPU with automatic Wasm fallback)
 - **Translation**: Chrome Built-in `Translator` API (Chrome 138+, offline)
-- **Subtitles UI**: Shadow DOM overlay injected by the content script
-
-Reference design doc: `translate.md`.
+- **Subtitles UI**: Shadow DOM overlay injected by the content script and Chrome Side Panel transcript view
 
 ## Commands
 
@@ -54,11 +52,15 @@ Content Script (entrypoints/content.ts)
 
 - `wxt.config.ts` — WXT config, MV3 permissions (`tabCapture`, `offscreen`, `activeTab`, `storage`, `sidePanel`), and CSP (`'wasm-unsafe-eval'`)
 - `lib/messages.ts` — Shared message protocol (`ExtensionMessage`), language list, and config types
-- `lib/vad.ts` — Streaming Silero VAD v5 (`onnxruntime-web`) sentence-boundary chunker
+- `lib/vad.ts` — Streaming Silero VAD v5 (`onnxruntime-web/webgpu`) sentence-boundary chunker
+- `lib/models.ts` — Whisper Cache Storage inspection and deletion helpers
+- `lib/transcript.ts` — Transcript session types, sanitization, search/highlight, and export formatting
+- `lib/chinese.ts` — Simplified/Traditional Chinese script normalization (`opencc-js`)
 - `types/chrome-ai.d.ts` — Global TypeScript declarations for Chrome's Built-in `Translator` API
 - `entrypoints/background.ts` — Service worker coordinator and message relay
 - `entrypoints/offscreen/` — Offscreen HTML + audio/VAD/Whisper/Translator pipeline
 - `entrypoints/popup/` — React popup UI for language/model selection, pre-warm, and controls
+- `entrypoints/sidepanel/` — React Chrome Side Panel searchable live transcript view
 - `entrypoints/content.ts` — `<all_urls>` Shadow DOM subtitle overlay
 - `public/pcm-processor.js` — Unbundled `AudioWorkletProcessor` (16kHz mono linear resampler, 512-sample frames)
 - `public/ort/` — Gitignored ONNX Runtime Wasm assets copied by `scripts/copy-ort.mjs`
