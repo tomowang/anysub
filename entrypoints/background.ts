@@ -26,6 +26,7 @@ import {
 const OVERLAY_SETTINGS_STORAGE_KEY = 'overlaySettings';
 const CAPTURE_CONFIG_STORAGE_KEY = 'captureConfig';
 const CAPTURE_STATUS_STORAGE_KEY = 'captureStatus';
+const CAPTURE_SEQ_STORAGE_KEY = 'captureRequestSeq';
 
 const VALID_LANG_CODES = new Set(SUPPORTED_LANGUAGES.map((l) => l.code));
 const VALID_MODEL_IDS = new Set<WhisperModelId>([
@@ -170,7 +171,10 @@ function sanitizeStoredStatus(
 
 function persistStatusNow() {
   void browser.storage.session
-    .set({ [CAPTURE_STATUS_STORAGE_KEY]: currentStatus })
+    .set({
+      [CAPTURE_STATUS_STORAGE_KEY]: currentStatus,
+      [CAPTURE_SEQ_STORAGE_KEY]: captureRequestSeq,
+    })
     .catch(() => {});
 }
 
@@ -179,7 +183,7 @@ const storageReady = Promise.all([
     .get([OVERLAY_SETTINGS_STORAGE_KEY, CAPTURE_CONFIG_STORAGE_KEY])
     .catch(() => ({}) as Record<string, unknown>),
   browser.storage.session
-    .get(CAPTURE_STATUS_STORAGE_KEY)
+    .get([CAPTURE_STATUS_STORAGE_KEY, CAPTURE_SEQ_STORAGE_KEY])
     .catch(() => ({}) as Record<string, unknown>),
   browser.runtime
     .getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })
@@ -192,6 +196,15 @@ const storageReady = Promise.all([
     const savedConfig = localRes[CAPTURE_CONFIG_STORAGE_KEY]
       ? sanitizeCaptureConfig(localRes[CAPTURE_CONFIG_STORAGE_KEY])
       : currentStatus.config;
+
+    const storedSeq = sessionRes[CAPTURE_SEQ_STORAGE_KEY];
+    if (
+      captureRequestSeq === 0 &&
+      typeof storedSeq === 'number' &&
+      Number.isFinite(storedSeq)
+    ) {
+      captureRequestSeq = storedSeq;
+    }
 
     if (!hasLiveStatusUpdate && sessionRes[CAPTURE_STATUS_STORAGE_KEY]) {
       const restored = sanitizeStoredStatus(
@@ -364,7 +377,7 @@ async function handleStartCapture(
   tabId: number,
   configOverride?: CaptureConfig,
 ) {
-  const seq = ++captureRequestSeq;
+  const seq = (captureRequestSeq = Math.max(captureRequestSeq + 1, Date.now()));
 
   // Request tabCapture streamId immediately before any await so keyboard
   // shortcut / activeTab user activation stays valid in MV3.
@@ -462,6 +475,7 @@ async function handleStartCapture(
       streamId,
       tabId,
       config,
+      sessionId: seq,
     };
     await browser.runtime.sendMessage(startMsg);
   } catch (err) {
@@ -480,7 +494,7 @@ async function handleStartCapture(
 
 async function handleStopCapture() {
   await storageReady;
-  captureRequestSeq += 1;
+  captureRequestSeq = Math.max(captureRequestSeq + 1, Date.now());
   const prevTabId = currentStatus.tabId;
 
   const stopMsg: ExtensionMessage = {
@@ -701,6 +715,12 @@ export default defineBackground(() => {
       }
       case 'OFFSCREEN_STATUS': {
         void storageReady.then(() => {
+          if (
+            typeof msg.sessionId === 'number' &&
+            msg.sessionId !== captureRequestSeq
+          ) {
+            return;
+          }
           const isTerminal = msg.state === 'idle' || msg.state === 'error';
           currentStatus = {
             ...currentStatus,
@@ -715,14 +735,21 @@ export default defineBackground(() => {
         return;
       }
       case 'SUBTITLE_RESULT': {
-        sendToTab(msg.tabId, {
-          target: 'content',
-          type: 'RENDER_SUBTITLE',
-          original: msg.original,
-          translated: msg.translated,
-        });
-
         void Promise.all([storageReady, transcriptReady]).then(() => {
+          if (
+            typeof msg.sessionId === 'number' &&
+            msg.sessionId !== captureRequestSeq
+          ) {
+            return;
+          }
+
+          sendToTab(msg.tabId, {
+            target: 'content',
+            type: 'RENDER_SUBTITLE',
+            original: msg.original,
+            translated: msg.translated,
+          });
+
           const now = Date.now();
           hasLiveTranscriptUpdate = true;
           if (transcriptSession.startedAt === null) {

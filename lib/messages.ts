@@ -139,6 +139,7 @@ export type ExtensionMessage =
       streamId: string;
       tabId: number;
       config: CaptureConfig;
+      sessionId?: number;
     }
   | {
       target: 'offscreen';
@@ -156,6 +157,7 @@ export type ExtensionMessage =
       tabId: number;
       original: string;
       translated: string;
+      sessionId?: number;
     }
   | {
       target: 'background';
@@ -164,6 +166,7 @@ export type ExtensionMessage =
       message: string;
       progress?: number;
       device?: InferenceDevice;
+      sessionId?: number;
     }
   | {
       target: 'background';

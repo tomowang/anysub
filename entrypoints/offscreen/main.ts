@@ -30,10 +30,12 @@ if (env.backends.onnx.wasm) {
 }
 
 type ASRResult = { text?: string } | Array<{ text?: string }>;
-type ASRPipeline = (
+type ASRPipeline = ((
   audio: Float32Array,
   options?: Record<string, unknown>,
-) => Promise<ASRResult>;
+) => Promise<ASRResult>) & {
+  dispose?: () => Promise<void> | void;
+};
 
 const MAX_VAD_FRAMES_QUEUED = 200; // ~6.4s safety cap
 const MAX_PENDING_SEGMENTS = 3; // Cap queued sentences to keep live latency low
@@ -60,17 +62,28 @@ let isTranscribing = false;
 
 let isCapturing = false;
 let captureSessionId = 0;
+let activeBackgroundSessionId: number | undefined;
 let activeTabId: number | null = null;
 let activeConfig: CaptureConfig | null = null;
 let lastAudioLevelSentAt = 0;
 let peakRmsSinceLastEmit = 0;
 let wasAudioActive = false;
 
+async function disposePipeline(p: ASRPipeline | null) {
+  if (!p?.dispose) return;
+  try {
+    await p.dispose();
+  } catch {
+    // Ignore disposal errors
+  }
+}
+
 function notifyStatus(
   state: CaptureState,
   message: string,
   progress?: number,
   device?: InferenceDevice,
+  bgSessionId = activeBackgroundSessionId,
 ) {
   const msg: ExtensionMessage = {
     target: 'background',
@@ -79,6 +92,7 @@ function notifyStatus(
     message,
     progress,
     device,
+    sessionId: bgSessionId,
   };
   browser.runtime.sendMessage(msg).catch(() => {});
 }
@@ -142,6 +156,11 @@ async function initWhisper(
     return;
   }
 
+  await disposePipeline(transcriber);
+  transcriber = null;
+  loadedModelKey = null;
+  activeDevice = null;
+
   const useWebGPU = await hasWebGPU();
   if (sessionId !== captureSessionId) return;
   let attemptDevice: InferenceDevice = useWebGPU ? 'webgpu' : 'wasm';
@@ -169,25 +188,25 @@ async function initWhisper(
     }
   };
 
+  let loadedPipeline: ASRPipeline;
   try {
-    transcriber = (await pipeline('automatic-speech-recognition', modelId, {
+    loadedPipeline = (await pipeline('automatic-speech-recognition', modelId, {
       device: attemptDevice,
       dtype: resolveWhisperDtype(attemptDevice, quantization),
       progress_callback: progressCallback,
     })) as unknown as ASRPipeline;
   } catch (err) {
     if (attemptDevice === 'webgpu') {
+      if (sessionId !== captureSessionId) return;
       console.warn('WebGPU init failed, falling back to WASM:', err);
       attemptDevice = 'wasm';
-      if (sessionId === captureSessionId) {
-        notifyStatus(
-          'loading_models',
-          'WebGPU unavailable, falling back to WASM...',
-          undefined,
-          'wasm',
-        );
-      }
-      transcriber = (await pipeline('automatic-speech-recognition', modelId, {
+      notifyStatus(
+        'loading_models',
+        'WebGPU unavailable, falling back to WASM...',
+        undefined,
+        'wasm',
+      );
+      loadedPipeline = (await pipeline('automatic-speech-recognition', modelId, {
         device: 'wasm',
         dtype: resolveWhisperDtype('wasm', quantization),
         progress_callback: progressCallback,
@@ -197,11 +216,21 @@ async function initWhisper(
     }
   }
 
+  if (sessionId !== captureSessionId) {
+    await disposePipeline(loadedPipeline);
+    return;
+  }
+
+  transcriber = loadedPipeline;
   loadedModelKey = modelKey;
   activeDevice = attemptDevice;
 }
 
-async function initTranslator(sourceLang: string, targetLang: string) {
+async function initTranslator(
+  sourceLang: string,
+  targetLang: string,
+  sessionId: number,
+) {
   if (sourceLang === targetLang || isChineseScriptPair(sourceLang, targetLang)) {
     translator?.destroy();
     translator = null;
@@ -223,6 +252,7 @@ async function initTranslator(sourceLang: string, targetLang: string) {
     sourceLanguage: sourceLang,
     targetLanguage: targetLang,
   });
+  if (sessionId !== captureSessionId) return;
 
   if (availability === 'unavailable') {
     throw new Error(
@@ -238,12 +268,14 @@ async function initTranslator(sourceLang: string, targetLang: string) {
   translator?.destroy();
   translator = null;
   loadedLangPair = null;
+  let created: ChromeTranslator;
   try {
-    translator = await TranslatorAPI.create({
+    created = await TranslatorAPI.create({
       sourceLanguage: sourceLang,
       targetLanguage: targetLang,
       monitor(m) {
         m.addEventListener('downloadprogress', (e) => {
+          if (sessionId !== captureSessionId) return;
           const pct = Math.round(e.loaded * 100);
           notifyStatus(
             'loading_models',
@@ -261,6 +293,13 @@ async function initTranslator(sourceLang: string, targetLang: string) {
     }
     throw err;
   }
+
+  if (sessionId !== captureSessionId) {
+    created.destroy();
+    return;
+  }
+
+  translator = created;
   loadedLangPair = pairKey;
 }
 
@@ -317,15 +356,21 @@ function isHallucinationOrEmpty(text: string): boolean {
  */
 async function drainVadQueue() {
   if (isRunningVad || !vad || !isCapturing) return;
+  const sessionId = captureSessionId;
   isRunningVad = true;
 
   try {
-    while (isCapturing && vadFrameQueue.length > 0 && vad) {
+    while (
+      isCapturing &&
+      sessionId === captureSessionId &&
+      vadFrameQueue.length > 0 &&
+      vad
+    ) {
       const frame = vadFrameQueue.shift();
       if (!frame) break;
 
       const segment = await vad.processFrame(frame);
-      if (segment && isCapturing) {
+      if (segment && isCapturing && sessionId === captureSessionId) {
         speechSegmentQueue.push(segment);
         if (speechSegmentQueue.length > MAX_PENDING_SEGMENTS) {
           speechSegmentQueue.shift();
@@ -358,15 +403,21 @@ async function drainSpeechQueue() {
     return;
   }
 
+  const sessionId = captureSessionId;
+  const bgSessionId = activeBackgroundSessionId;
   isTranscribing = true;
 
   try {
     while (
       isCapturing &&
+      sessionId === captureSessionId &&
       speechSegmentQueue.length > 0 &&
       activeConfig &&
       activeTabId !== null
     ) {
+      const currentTranscriber = transcriber as ASRPipeline | null;
+      if (!currentTranscriber) break;
+
       const segment = speechSegmentQueue.shift();
       if (!segment) break;
 
@@ -376,6 +427,7 @@ async function drainSpeechQueue() {
 
       const tabId = activeTabId;
       const config = activeConfig;
+      const currentTranslator = translator;
 
       const asrOptions: Record<string, unknown> = {
         no_repeat_ngram_size: 3,
@@ -385,7 +437,8 @@ async function drainSpeechQueue() {
         asrOptions.task = 'transcribe';
       }
 
-      const asrRaw = await transcriber(segment, asrOptions);
+      const asrRaw = await currentTranscriber(segment, asrOptions);
+      if (!isCapturing || sessionId !== captureSessionId) break;
 
       const rawText =
         (Array.isArray(asrRaw) ? asrRaw[0]?.text : asrRaw.text)?.trim() ?? '';
@@ -397,11 +450,11 @@ async function drainSpeechQueue() {
       let translatedText = originalText;
       if (isChineseScriptPair(config.sourceLang, config.targetLang)) {
         translatedText = normalizeChineseScript(originalText, config.targetLang);
-      } else if (translator && config.sourceLang !== config.targetLang) {
-        translatedText = (await translator.translate(originalText)).trim();
+      } else if (currentTranslator && config.sourceLang !== config.targetLang) {
+        translatedText = (await currentTranslator.translate(originalText)).trim();
       }
 
-      if (!isCapturing) break;
+      if (!isCapturing || sessionId !== captureSessionId) break;
 
       const msg: ExtensionMessage = {
         target: 'background',
@@ -409,6 +462,7 @@ async function drainSpeechQueue() {
         tabId,
         original: originalText,
         translated: translatedText,
+        sessionId: bgSessionId,
       };
       await browser.runtime.sendMessage(msg);
     }
@@ -423,7 +477,9 @@ async function drainSpeechQueue() {
 }
 
 async function stopCapture(emitIdle = true) {
+  const prevBgSessionId = activeBackgroundSessionId;
   captureSessionId += 1;
+  activeBackgroundSessionId = undefined;
   isCapturing = false;
   activeTabId = null;
   activeConfig = null;
@@ -451,7 +507,7 @@ async function stopCapture(emitIdle = true) {
   }
 
   if (emitIdle) {
-    notifyStatus('idle', 'Stopped.');
+    notifyStatus('idle', 'Stopped.', undefined, undefined, prevBgSessionId);
   }
 }
 
@@ -459,9 +515,11 @@ async function startCapture(
   streamId: string,
   tabId: number,
   config: CaptureConfig,
+  bgSessionId?: number,
 ) {
   await stopCapture(false);
   const sessionId = ++captureSessionId;
+  activeBackgroundSessionId = bgSessionId;
   const isStale = () => sessionId !== captureSessionId;
 
   try {
@@ -492,7 +550,7 @@ async function startCapture(
     // the tab audio while models load and during capture.
     source.connect(ctx.destination);
 
-    await initTranslator(config.sourceLang, config.targetLang);
+    await initTranslator(config.sourceLang, config.targetLang, sessionId);
     if (isStale()) return;
 
     await initVAD();
@@ -513,7 +571,7 @@ async function startCapture(
     isCapturing = true;
 
     workletNode.port.onmessage = (event: MessageEvent<Float32Array>) => {
-      if (!isCapturing) return;
+      if (!isCapturing || isStale()) return;
       emitAudioLevelIfDue(event.data);
       vadFrameQueue.push(event.data);
       if (vadFrameQueue.length > MAX_VAD_FRAMES_QUEUED) {
@@ -536,28 +594,38 @@ async function startCapture(
       err instanceof Error ? err.message : 'Failed to start capture';
     console.error('[AnySub Offscreen] startCapture failed:', err);
     await stopCapture(false);
-    notifyStatus('error', message);
+    notifyStatus('error', message, undefined, undefined, bgSessionId);
   }
 }
 
-browser.runtime.onMessage.addListener((rawMsg: unknown) => {
+browser.runtime.onMessage.addListener((rawMsg: unknown, _sender, sendResponse) => {
   const msg = rawMsg as ExtensionMessage | undefined;
   if (!msg || msg.target !== 'offscreen') return;
 
   if (msg.type === 'START_CAPTURE') {
-    void startCapture(msg.streamId, msg.tabId, msg.config);
-  } else if (msg.type === 'STOP_CAPTURE') {
-    void stopCapture(true);
-  } else if (msg.type === 'RESET_MODELS') {
-    if (msg.scope === 'translator' || msg.scope === 'all') {
-      translator?.destroy();
-      translator = null;
-      loadedLangPair = null;
-    }
-    if (msg.scope === 'whisper' || msg.scope === 'all') {
-      transcriber = null;
-      loadedModelKey = null;
-      activeDevice = null;
-    }
+    void startCapture(msg.streamId, msg.tabId, msg.config, msg.sessionId);
+    sendResponse({ ok: true });
+    return;
+  }
+  if (msg.type === 'STOP_CAPTURE') {
+    void stopCapture(false).finally(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if (msg.type === 'RESET_MODELS') {
+    void (async () => {
+      if (msg.scope === 'translator' || msg.scope === 'all') {
+        translator?.destroy();
+        translator = null;
+        loadedLangPair = null;
+      }
+      if (msg.scope === 'whisper' || msg.scope === 'all') {
+        const prev = transcriber;
+        transcriber = null;
+        loadedModelKey = null;
+        activeDevice = null;
+        await disposePipeline(prev);
+      }
+    })().finally(() => sendResponse({ ok: true }));
+    return true;
   }
 });
