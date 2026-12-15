@@ -132,6 +132,12 @@ export type ExtensionMessage =
       type: 'OPEN_SIDE_PANEL';
       windowId?: number;
     }
+  | {
+      target: 'background';
+      type: 'PAGE_META_UPDATE';
+      title: string;
+      url: string;
+    }
   // Background -> Offscreen
   | {
       target: 'offscreen';
@@ -237,6 +243,10 @@ export type ExtensionMessage =
       target: 'content';
       type: 'SET_OVERLAY_SUPPRESSED';
       suppressed: boolean;
+    }
+  | {
+      target: 'content';
+      type: 'GET_PAGE_INFO';
     };
 
 export function getWhisperLanguageName(code: string): string {

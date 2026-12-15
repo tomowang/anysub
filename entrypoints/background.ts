@@ -387,6 +387,38 @@ function sendToTab(tabId: number | null, msg: ExtensionMessage) {
   });
 }
 
+async function getTabPageInfo(
+  tabId: number,
+): Promise<{ title?: string; url?: string } | undefined> {
+  try {
+    const res = (await browser.tabs.sendMessage(tabId, {
+      target: 'content',
+      type: 'GET_PAGE_INFO',
+    } satisfies ExtensionMessage)) as { title?: string; url?: string } | undefined;
+    return res;
+  } catch {
+    return undefined;
+  }
+}
+
+async function formatStartCaptureError(err: unknown): Promise<string> {
+  const raw = err instanceof Error ? err.message : 'Failed to start capture';
+  if (/not been invoked|activeTab/i.test(raw)) {
+    let shortcut = '';
+    try {
+      const commands = await browser.commands.getAll();
+      shortcut =
+        commands.find((c) => c.name === TOGGLE_CAPTURE_COMMAND)?.shortcut ?? '';
+    } catch {
+      shortcut = '';
+    }
+    return shortcut
+      ? `Click the AnySub toolbar icon or press ${shortcut} on this tab to start capturing audio.`
+      : 'Click the AnySub toolbar icon on this tab to start capturing audio.';
+  }
+  return raw;
+}
+
 async function handleStartCapture(
   tabId: number,
   configOverride?: CaptureConfig,
@@ -425,18 +457,19 @@ async function handleStartCapture(
   broadcastStatus();
 
   try {
-    const [, , tabInfo, sidePanelOpen] = await Promise.all([
+    const [, , tabInfo, pageInfo, sidePanelOpen] = await Promise.all([
       storageReady,
       transcriptReady,
       browser.tabs.get(tabId).catch(() => undefined),
+      getTabPageInfo(tabId),
       hasOpenSidePanel(),
     ]);
     if (seq !== captureRequestSeq) return;
 
     const config = currentStatus.config;
 
-    const nextTitle = tabInfo?.title ?? '';
-    const nextUrl = tabInfo?.url ?? '';
+    const nextTitle = tabInfo?.title || pageInfo?.title || '';
+    const nextUrl = tabInfo?.url || pageInfo?.url || '';
     const sameTab = transcriptSession.tabId === tabId;
     const samePage =
       !transcriptSession.tabUrl ||
@@ -494,8 +527,8 @@ async function handleStartCapture(
     await browser.runtime.sendMessage(startMsg);
   } catch (err) {
     if (seq !== captureRequestSeq) return;
-    const message =
-      err instanceof Error ? err.message : 'Failed to start capture';
+    const message = await formatStartCaptureError(err);
+    if (seq !== captureRequestSeq) return;
     currentStatus = {
       ...currentStatus,
       state: 'error',
@@ -704,6 +737,31 @@ export default defineBackground(() => {
             sendResponse({ ok: false, error });
           });
         return true;
+      }
+      case 'PAGE_META_UPDATE': {
+        const senderTabId = sender.tab?.id;
+        if (typeof senderTabId !== 'number') return;
+        const nextTitle = msg.title.trim();
+        if (!nextTitle) return;
+        void transcriptReady.then(() => {
+          if (
+            senderTabId === transcriptSession.tabId &&
+            nextTitle !== transcriptSession.tabTitle
+          ) {
+            transcriptSession = {
+              ...transcriptSession,
+              tabTitle: nextTitle,
+              tabUrl: msg.url || transcriptSession.tabUrl,
+            };
+            persistTranscriptNow();
+            broadcastToSidePanel({
+              target: 'sidepanel',
+              type: 'TRANSCRIPT_META_UPDATE',
+              meta: getTranscriptSessionMeta(transcriptSession),
+            });
+          }
+        });
+        return;
       }
       case 'START_CAPTURE_REQUEST': {
         void handleStartCapture(msg.tabId, msg.config).then(() => {

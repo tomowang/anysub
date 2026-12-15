@@ -457,8 +457,45 @@ export default defineContentScript({
     let isMinimized = false;
     let isSuppressed = false;
     let hasActiveSession = false;
+    let titleObserver: MutationObserver | null = null;
+    let lastReportedTitle = '';
     let currentSettings: OverlaySettings = { ...DEFAULT_OVERLAY_SETTINGS };
     const history: SubtitleEntry[] = [];
+
+    function stopTitleObserver() {
+      if (titleObserver) {
+        titleObserver.disconnect();
+        titleObserver = null;
+      }
+    }
+
+    function startTitleObserver() {
+      if (titleObserver) return;
+      lastReportedTitle = document.title;
+
+      const reportIfChanged = () => {
+        if (!hasActiveSession) return;
+        const nextTitle = document.title;
+        if (!nextTitle || nextTitle === lastReportedTitle) return;
+        lastReportedTitle = nextTitle;
+        const msg: ExtensionMessage = {
+          target: 'background',
+          type: 'PAGE_META_UPDATE',
+          title: nextTitle,
+          url: location.href,
+        };
+        browser.runtime.sendMessage(msg).catch(() => {});
+      };
+
+      const target = document.querySelector('title') ?? document.head;
+      if (!target) return;
+      titleObserver = new MutationObserver(reportIfChanged);
+      titleObserver.observe(target, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    }
 
     function isOverlayVisible(): boolean {
       return Boolean(boxEl && boxEl.style.display === 'flex');
@@ -1153,16 +1190,27 @@ export default defineContentScript({
       true,
     );
 
-    const onMessage = (rawMsg: unknown) => {
+    const onMessage = (
+      rawMsg: unknown,
+      _sender: unknown,
+      sendResponse: (response?: unknown) => void,
+    ) => {
       const msg = rawMsg as ExtensionMessage | undefined;
       if (!msg || msg.target !== 'content') return;
 
-      if (msg.type === 'APPLY_OVERLAY_SETTINGS') {
+      if (msg.type === 'GET_PAGE_INFO') {
+        sendResponse({
+          title: document.title,
+          url: location.href,
+        });
+        return;
+      } else if (msg.type === 'APPLY_OVERLAY_SETTINGS') {
         applyOverlaySettings(msg.settings);
       } else if (msg.type === 'SET_OVERLAY_SUPPRESSED') {
         setOverlaySuppressed(msg.suppressed);
       } else if (msg.type === 'CLEAR_SUBTITLE') {
         hasActiveSession = false;
+        stopTitleObserver();
         history.length = 0;
         resetWave();
         setMinimized(false);
@@ -1177,6 +1225,7 @@ export default defineContentScript({
       } else if (msg.type === 'AUDIO_LEVEL') {
         if (msg.level > 0) {
           hasActiveSession = true;
+          startTitleObserver();
           if (isSuppressed) return;
           ensureOverlay();
           if (!isOverlayVisible()) {
@@ -1199,6 +1248,7 @@ export default defineContentScript({
         }
       } else if (msg.type === 'RENDER_SUBTITLE') {
         hasActiveSession = true;
+        startTitleObserver();
         ensureOverlay();
         if (!boxEl || !listEl) return;
 
@@ -1216,6 +1266,7 @@ export default defineContentScript({
 
     ctx.onInvalidated(() => {
       browser.runtime.onMessage.removeListener(onMessage);
+      stopTitleObserver();
       stopWaveTimers();
       if (copyFeedbackTimer) {
         clearTimeout(copyFeedbackTimer);
