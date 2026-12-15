@@ -21,7 +21,7 @@ export default defineConfig({
   manifest: {
     name: 'AnySub - Live Video Translator',
     description:
-      'Real-time local video speech recognition (Whisper) and translation (Chrome Built-in Translator API)',
+      'Live bilingual subtitles and searchable transcripts for any video or audio tab — 100% private and offline on your device.',
     permissions: ['tabCapture', 'offscreen', 'activeTab', 'storage', 'sidePanel'],
     commands: {
       'toggle-capture': {

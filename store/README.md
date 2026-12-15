@@ -4,37 +4,40 @@
 
 AnySub - Live Video Translator
 
-## Summary from package
+## Summary
 
-Real-time local video speech recognition (Whisper) and translation (Chrome Built-in Translator API)
+Live bilingual subtitles and searchable transcripts for any video or audio tab — 100% private and offline on your device.
 
 ## Description
 
-Features:
+Watch videos, online courses, livestreams, podcasts, and meetings in any language with real-time bilingual subtitles and searchable transcripts — all running privately on your own device.
 
-- 100% Local Real-Time Pipeline
-  - Capture audio from any browser tab (YouTube, courses, livestreams, podcasts, or meetings) without muting playback
-  - Streaming Silero VAD v5 voice activity detection segments speech at natural sentence boundaries
-  - Local Whisper ONNX speech recognition runs directly in your browser on WebGPU (GPU accelerated) with automatic WebAssembly fallback
-  - Offline translation powered by Chrome's Built-in Translator API (Chrome 138+), plus local OpenCC Simplified ↔ Traditional Chinese conversion and transcription-only mode
-- Floating Subtitle Overlay
-  - Isolated Shadow DOM overlay promoted via the Popover Top Layer API so subtitles stay visible above modals and fullscreen videos
-  - Drag to reposition, resize from the corner handle, collapse/minimize, copy history, clear, or stop capture from the title bar
-  - Live audio waveform indicator and quick switching between Bilingual, Translated, and Original display modes
-  - Customizable display mode, font size (14px–32px), and background opacity (20%–95%)
-- Chrome Side Panel Transcript
-  - Optional full-height transcript panel alongside lectures, podcasts, and long meetings (automatically hides the floating overlay while open)
-  - Live search across visible transcript text with inline match highlighting and Filter mode
-  - Retains up to 5,000 timestamped entries per session with smart auto-scroll, unread "Jump to latest" indicator, elapsed/clock timestamp toggle, per-line copy, full copy, and .txt export
-- Supported Languages & Models
-  - 11 languages: English, Spanish, Chinese (Simplified & Traditional), Japanese, Korean, French, German, Portuguese, Italian, and Russian
-  - English-only and multilingual Whisper models (Tiny, Base, Small) with Auto, Compact (Q4), and Full (FP32) precision presets
-- Shortcuts & Cache Management
-  - Toggle live subtitles anytime with Alt+S (customizable in chrome://extensions/shortcuts)
-  - Inspect exact local cache sizes for downloaded Whisper models and reload or delete individual models in Settings
-- Privacy First
-  - No API keys, no accounts, no cloud servers — all audio capture, speech recognition, and translation run locally on your device
-- Free and open source - <https://github.com/tomowang/anysub>
+FEATURES
+• Works on any browser tab — Generate live subtitles for videos, lectures, podcasts, livestreams, and meetings without muting playback.
+• 100% private and offline — Speech recognition and translation run directly on your device with no accounts, no API keys, and no cloud servers.
+• Natural, real-time captions — Automatically detects speech pauses to display clean, readable sentences as people speak.
+• Floating subtitle overlay — Stays visible even in fullscreen video. Drag to move, resize from the corner, minimize, copy subtitles, or switch between Bilingual, Translated, and Original views in one click.
+• Customizable appearance — Adjust display mode, font size, and background transparency to match what you're watching.
+• Full-height Side Panel transcript — Open a dedicated transcript panel beside long videos, lectures, or meetings (the floating overlay automatically hides while the panel is open).
+• Search, copy, and export — Search across up to 5,000 timestamped lines with highlighted matches and Filter mode, toggle elapsed or clock timestamps, copy individual lines, or export the full transcript as a .txt file.
+• 11 languages supported — English, Spanish, Chinese (Simplified & Traditional), Japanese, Korean, French, German, Portuguese, Italian, and Russian, plus transcription-only mode and Simplified ↔ Traditional Chinese conversion.
+• Flexible speed vs. accuracy — Pick faster or more accurate speech models and view or clear downloaded models anytime in Settings.
+• Keyboard shortcut — Start or stop live subtitles anytime with Alt+S (customizable in Chrome shortcut settings).
+
+HOW TO USE
+1. Open any tab playing video or audio.
+2. Click the AnySub icon in your toolbar (or press Alt+S).
+3. Choose the video's spoken language and your preferred subtitle language.
+4. Click "Start Live Subtitles" — the first run downloads the speech and language packs to your device so everything works offline afterward.
+
+REQUIREMENTS
+• Chrome 138 or newer is required for built-in offline translation (transcription-only mode works without translation packs).
+
+PRIVACY
+AnySub does not collect, store, or transmit any personal data, browsing history, or audio. All speech recognition, translation, settings, and transcripts stay locally on your device.
+
+SUPPORT & SOURCE CODE
+Free and open source. Report issues or request features at https://github.com/tomowang/anysub
 
 ## Category
 
@@ -72,16 +75,16 @@ English (United States)
 
 ## Single purpose
 
-Real-time local video speech recognition and subtitle translation in the browser
+Generate real-time local subtitles and transcripts for video and audio playing in the active browser tab.
 
 ## Permission justification
 
-- **tabCapture**: Required to capture the audio stream of the currently active browser tab when the user starts live subtitles, so speech can be transcribed and translated locally without muting tab playback.
-- **offscreen**: Required to host the AudioWorklet PCM resampler, Silero VAD v5 voice activity detector, Whisper ONNX speech recognition engine, and Chrome Translator pipeline in a persistent offscreen document while the popup is closed.
-- **activeTab**: Required to grant temporary active-tab access when the user invokes live subtitles via the popup or keyboard shortcut (`Alt+S`), allowing `tabCapture` to capture the active tab's audio and reading the active tab's title and URL for transcript session tracking and export filenames without requesting the broader `tabs` permission.
-- **storage**: Required to persist user preferences (selected languages, Whisper model, precision preset, overlay appearance settings) locally in `chrome.storage.local` and to retain the active transcript session locally in `chrome.storage.session` across service worker restarts.
-- **sidePanel**: Required to provide the optional full-height searchable and exportable live transcript view in Chrome's Side Panel alongside videos, lectures, and meetings.
-- **Host Permission (`<all_urls>`)**: Required by the content script to render the isolated Shadow DOM floating subtitle overlay on any website where the user plays video or audio. No page content or user browsing data is collected or transmitted.
+- **tabCapture**: Captures audio from the active browser tab only after the user explicitly starts live subtitles, so speech can be transcribed and translated locally without muting tab playback.
+- **offscreen**: Keeps local audio processing, speech recognition, and offline translation running while the extension popup is closed.
+- **activeTab**: Grants temporary access to the current tab only when the user clicks the extension icon or presses the keyboard shortcut (`Alt+S`), enabling audio capture on that tab without requesting broader browsing permissions.
+- **storage**: Saves user preferences (languages, model choice, and subtitle appearance) and keeps the current session's transcript available locally on the user's device.
+- **sidePanel**: Displays the optional full-height searchable and exportable live transcript beside the active webpage.
+- **Host Permission (`<all_urls>`)**: Allows the extension to display the floating subtitle overlay on any website where the user plays video or audio, and to read the active page's title for transcript headers and exported filenames while a session is running. No page content or browsing data is collected or transmitted.
 
 ## Data usage
 
