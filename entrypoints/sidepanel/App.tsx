@@ -264,12 +264,13 @@ const TranscriptRow = memo(function TranscriptRow({
 
       <div className="sp-entry-body">
         {showTranslated && (
-          <p className="sp-entry-primary">
+          <p className="sp-entry-primary" dir="auto">
             <HighlightedText text={entry.translated} query={searchQuery} />
           </p>
         )}
         {showOriginal && (
           <p
+            dir="auto"
             className={
               displayMode === 'original'
                 ? 'sp-entry-primary'

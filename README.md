@@ -56,8 +56,8 @@ AnySub captures audio from any browser tab, segments speech with **Silero VAD v5
 
 ## Supported Languages & Models
 
-### Languages
-English (`en`), Spanish (`es`), Chinese Simplified (`zh`), Chinese Traditional (`zh-Hant`), Japanese (`ja`), Korean (`ko`), French (`fr`), German (`de`), Portuguese (`pt`), Italian (`it`), Russian (`ru`).
+### Languages (39)
+Arabic (`ar`), Bengali (`bn`), Bulgarian (`bg`), Chinese Simplified (`zh`), Chinese Traditional (`zh-Hant`), Croatian (`hr`), Czech (`cs`), Danish (`da`), Dutch (`nl`), English (`en`), Finnish (`fi`), French (`fr`), German (`de`), Greek (`el`), Hebrew (`he`), Hindi (`hi`), Hungarian (`hu`), Indonesian (`id`), Italian (`it`), Japanese (`ja`), Kannada (`kn`), Korean (`ko`), Lithuanian (`lt`), Marathi (`mr`), Norwegian (`no`), Polish (`pl`), Portuguese (`pt`), Romanian (`ro`), Russian (`ru`), Slovak (`sk`), Slovenian (`sl`), Spanish (`es`), Swedish (`sv`), Tamil (`ta`), Telugu (`te`), Thai (`th`), Turkish (`tr`), Ukrainian (`uk`), Vietnamese (`vi`).
 
 ### Whisper Models (ONNX)
 - **English-only** (available when audio language is English): `whisper-tiny.en`, `whisper-base.en`, `whisper-small.en`

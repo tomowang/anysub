@@ -20,7 +20,7 @@ FEATURES
 • Customizable appearance — Adjust display mode, font size, and background transparency to match what you're watching.
 • Full-height Side Panel transcript — Open a dedicated transcript panel beside long videos, lectures, or meetings (the floating overlay automatically hides while the panel is open).
 • Search, copy, and export — Search across up to 5,000 timestamped lines with highlighted matches and Filter mode, toggle elapsed or clock timestamps, copy individual lines, or export the full transcript as a .txt file.
-• 11 languages supported — English, Spanish, Chinese (Simplified & Traditional), Japanese, Korean, French, German, Portuguese, Italian, and Russian, plus transcription-only mode and Simplified ↔ Traditional Chinese conversion.
+• 39 languages supported — All languages supported by Whisper ASR and Chrome's built-in Translator API (including English, Spanish, Chinese Simplified & Traditional, Japanese, Korean, French, German, Portuguese, Italian, Russian, Vietnamese, Arabic, Hindi, Thai, Turkish, Dutch, Polish, Ukrainian, and more), plus transcription-only mode and Simplified ↔ Traditional Chinese conversion.
 • Flexible speed vs. accuracy — Pick faster or more accurate speech models and view or clear downloaded models anytime in Settings.
 • Keyboard shortcut — Start or stop live subtitles anytime with Alt+S (customizable in Chrome shortcut settings).
 

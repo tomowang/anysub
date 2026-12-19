@@ -1144,12 +1144,14 @@ export default defineContentScript({
       translatedEl.className = isSameLang
         ? 'anysub-translated is-same-lang'
         : 'anysub-translated';
+      translatedEl.dir = 'auto';
       translatedEl.textContent = entry.translated;
       itemEl.appendChild(translatedEl);
 
       if (!isSameLang) {
         const originalEl = document.createElement('div');
         originalEl.className = 'anysub-original';
+        originalEl.dir = 'auto';
         originalEl.textContent = entry.original;
         itemEl.appendChild(originalEl);
       }
