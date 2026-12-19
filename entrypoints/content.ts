@@ -1,3 +1,4 @@
+import { i18n, initI18n, subscribeI18n } from '@/lib/i18n';
 import {
   DEFAULT_OVERLAY_SETTINGS,
   type ExtensionMessage,
@@ -25,11 +26,27 @@ const DISPLAY_MODE_CYCLE: SubtitleDisplayMode[] = [
   'original',
 ];
 
-const DISPLAY_MODE_BADGE: Record<SubtitleDisplayMode, { label: string; title: string }> = {
-  bilingual: { label: 'Bi', title: 'Display mode: Bilingual (click to switch)' },
-  translated: { label: 'Tr', title: 'Display mode: Translated only (click to switch)' },
-  original: { label: 'Orig', title: 'Display mode: Original only (click to switch)' },
-};
+function getDisplayModeBadge(mode: SubtitleDisplayMode): {
+  label: string;
+  title: string;
+} {
+  if (mode === 'translated') {
+    return {
+      label: i18n.t('overlay.modeBadge.translatedLabel'),
+      title: i18n.t('overlay.modeBadge.translatedTitle'),
+    };
+  }
+  if (mode === 'original') {
+    return {
+      label: i18n.t('overlay.modeBadge.originalLabel'),
+      title: i18n.t('overlay.modeBadge.originalTitle'),
+    };
+  }
+  return {
+    label: i18n.t('overlay.modeBadge.bilingualLabel'),
+    title: i18n.t('overlay.modeBadge.bilingualTitle'),
+  };
+}
 
 const OVERLAY_STYLES = `
   *, *::before, *::after {
@@ -445,8 +462,12 @@ export default defineContentScript({
     let placeholderEl: HTMLDivElement | null = null;
     let modeBtnEl: HTMLButtonElement | null = null;
     let copyBtnEl: HTMLButtonElement | null = null;
+    let clearBtnEl: HTMLButtonElement | null = null;
+    let panelBtnEl: HTMLButtonElement | null = null;
+    let stopBtnEl: HTMLButtonElement | null = null;
     let minimizeBtnEl: HTMLButtonElement | null = null;
     let resizeHandleEl: HTMLDivElement | null = null;
+    let isCopySuccess = false;
     let copyFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
     let waveBars: HTMLSpanElement[] = [];
     const waveSamples: number[] = new Array<number>(WAVE_BAR_COUNT).fill(0);
@@ -607,7 +628,7 @@ export default defineContentScript({
         boxEl.style.setProperty('--anysub-bg-opacity', String(settings.opacity));
       }
       if (modeBtnEl) {
-        const badge = DISPLAY_MODE_BADGE[settings.displayMode];
+        const badge = getDisplayModeBadge(settings.displayMode);
         modeBtnEl.textContent = badge.label;
         modeBtnEl.title = badge.title;
         modeBtnEl.setAttribute('aria-label', badge.title);
@@ -620,7 +641,9 @@ export default defineContentScript({
         boxEl.classList.toggle('is-minimized', minimized);
       }
       if (minimizeBtnEl) {
-        const label = minimized ? 'Expand subtitles' : 'Minimize subtitles';
+        const label = minimized
+          ? i18n.t('overlay.expandSubtitles')
+          : i18n.t('overlay.minimizeSubtitles');
         minimizeBtnEl.title = label;
         minimizeBtnEl.setAttribute('aria-label', label);
         minimizeBtnEl.setAttribute('aria-expanded', String(!minimized));
@@ -761,9 +784,58 @@ export default defineContentScript({
     }
 
     function setCopyButtonState(copied: boolean) {
+      isCopySuccess = copied;
       if (!copyBtnEl) return;
-      copyBtnEl.textContent = copied ? '✓ Copied' : 'Copy';
+      copyBtnEl.textContent = copied
+        ? i18n.t('overlay.copied')
+        : i18n.t('common.actions.copy');
       copyBtnEl.classList.toggle('is-copied', copied);
+    }
+
+    function applyOverlayLocale() {
+      if (headerEl) {
+        headerEl.title = i18n.t('overlay.dragToMove');
+      }
+      if (modeBtnEl) {
+        const badge = getDisplayModeBadge(currentSettings.displayMode);
+        modeBtnEl.textContent = badge.label;
+        modeBtnEl.title = badge.title;
+        modeBtnEl.setAttribute('aria-label', badge.title);
+      }
+      if (minimizeBtnEl) {
+        const label = isMinimized
+          ? i18n.t('overlay.expandSubtitles')
+          : i18n.t('overlay.minimizeSubtitles');
+        minimizeBtnEl.title = label;
+        minimizeBtnEl.setAttribute('aria-label', label);
+      }
+      if (copyBtnEl) {
+        copyBtnEl.setAttribute('aria-label', i18n.t('overlay.copyAria'));
+        copyBtnEl.title = i18n.t('overlay.copyTitle');
+        copyBtnEl.textContent = isCopySuccess
+          ? i18n.t('overlay.copied')
+          : i18n.t('common.actions.copy');
+      }
+      if (clearBtnEl) {
+        clearBtnEl.setAttribute('aria-label', i18n.t('overlay.clearAria'));
+        clearBtnEl.title = i18n.t('overlay.clearTitle');
+        clearBtnEl.textContent = i18n.t('common.actions.clear');
+      }
+      if (panelBtnEl) {
+        panelBtnEl.setAttribute('aria-label', i18n.t('overlay.openSidePanel'));
+        panelBtnEl.title = i18n.t('overlay.openSidePanel');
+      }
+      if (stopBtnEl) {
+        stopBtnEl.setAttribute('aria-label', i18n.t('overlay.stopSubtitles'));
+        stopBtnEl.title = i18n.t('overlay.stopSubtitles');
+        stopBtnEl.textContent = i18n.t('common.actions.stop');
+      }
+      if (placeholderEl) {
+        placeholderEl.textContent = i18n.t('overlay.listening');
+      }
+      if (resizeHandleEl) {
+        resizeHandleEl.title = i18n.t('overlay.dragToResize');
+      }
     }
 
     function getDefaultMountRoot(): Element | null {
@@ -887,7 +959,7 @@ export default defineContentScript({
 
       headerEl = document.createElement('div');
       headerEl.className = 'anysub-header';
-      headerEl.title = 'Drag to move';
+      headerEl.title = i18n.t('overlay.dragToMove');
 
       const dragHandle = document.createElement('div');
       dragHandle.className = 'anysub-drag-handle';
@@ -971,9 +1043,9 @@ export default defineContentScript({
       copyBtnEl = document.createElement('button');
       copyBtnEl.type = 'button';
       copyBtnEl.className = 'anysub-btn';
-      copyBtnEl.setAttribute('aria-label', 'Copy subtitles');
-      copyBtnEl.title = 'Copy all subtitles';
-      copyBtnEl.textContent = 'Copy';
+      copyBtnEl.setAttribute('aria-label', i18n.t('overlay.copyAria'));
+      copyBtnEl.title = i18n.t('overlay.copyTitle');
+      copyBtnEl.textContent = i18n.t('common.actions.copy');
       copyBtnEl.addEventListener('click', () => {
         const text = formatEntriesForCopy(history, currentSettings.displayMode);
         void copyText(text).then((ok) => {
@@ -987,23 +1059,23 @@ export default defineContentScript({
         });
       });
 
-      const clearBtnEl = document.createElement('button');
+      clearBtnEl = document.createElement('button');
       clearBtnEl.type = 'button';
       clearBtnEl.className = 'anysub-btn';
-      clearBtnEl.setAttribute('aria-label', 'Clear subtitles');
-      clearBtnEl.title = 'Clear subtitle history';
-      clearBtnEl.textContent = 'Clear';
+      clearBtnEl.setAttribute('aria-label', i18n.t('overlay.clearAria'));
+      clearBtnEl.title = i18n.t('overlay.clearTitle');
+      clearBtnEl.textContent = i18n.t('common.actions.clear');
       clearBtnEl.addEventListener('click', () => {
         history.length = 0;
         if (listEl) listEl.replaceChildren();
         showPlaceholderIfEmpty();
       });
 
-      const panelBtnEl = document.createElement('button');
+      panelBtnEl = document.createElement('button');
       panelBtnEl.type = 'button';
       panelBtnEl.className = 'anysub-btn anysub-btn-icon';
-      panelBtnEl.setAttribute('aria-label', 'Open transcript side panel');
-      panelBtnEl.title = 'Open transcript side panel';
+      panelBtnEl.setAttribute('aria-label', i18n.t('overlay.openSidePanel'));
+      panelBtnEl.title = i18n.t('overlay.openSidePanel');
       const panelSvg = document.createElementNS(svgNs, 'svg');
       panelSvg.setAttribute('viewBox', '0 0 16 16');
       panelSvg.setAttribute('fill', 'none');
@@ -1037,12 +1109,12 @@ export default defineContentScript({
       dividerEl.className = 'anysub-divider';
       dividerEl.setAttribute('aria-hidden', 'true');
 
-      const stopBtnEl = document.createElement('button');
+      stopBtnEl = document.createElement('button');
       stopBtnEl.type = 'button';
       stopBtnEl.className = 'anysub-btn anysub-btn-danger';
-      stopBtnEl.setAttribute('aria-label', 'Stop live subtitles');
-      stopBtnEl.title = 'Stop live subtitles';
-      stopBtnEl.textContent = 'Stop';
+      stopBtnEl.setAttribute('aria-label', i18n.t('overlay.stopSubtitles'));
+      stopBtnEl.title = i18n.t('overlay.stopSubtitles');
+      stopBtnEl.textContent = i18n.t('common.actions.stop');
       stopBtnEl.addEventListener('click', () => {
         const msg: ExtensionMessage = {
           target: 'background',
@@ -1068,11 +1140,11 @@ export default defineContentScript({
 
       placeholderEl = document.createElement('div');
       placeholderEl.className = 'anysub-placeholder';
-      placeholderEl.textContent = 'Listening...';
+      placeholderEl.textContent = i18n.t('overlay.listening');
 
       resizeHandleEl = document.createElement('div');
       resizeHandleEl.className = 'anysub-resize-handle';
-      resizeHandleEl.title = 'Drag to resize';
+      resizeHandleEl.title = i18n.t('overlay.dragToResize');
       resizeHandleEl.setAttribute('aria-hidden', 'true');
 
       boxEl.append(headerEl, listEl, resizeHandleEl);
@@ -1086,6 +1158,7 @@ export default defineContentScript({
       setMinimized(isMinimized);
       setupDragging(boxEl, headerEl);
       setupResizing(boxEl, listEl, resizeHandleEl);
+      void initI18n().then(applyOverlayLocale);
 
       // Lazily sync settings & suppression state only when overlay is actually activated
       const getSettingsMsg: ExtensionMessage = {
@@ -1264,9 +1337,12 @@ export default defineContentScript({
       }
     };
 
+    const unsubscribeI18n = subscribeI18n(applyOverlayLocale);
+
     browser.runtime.onMessage.addListener(onMessage);
 
     ctx.onInvalidated(() => {
+      unsubscribeI18n();
       browser.runtime.onMessage.removeListener(onMessage);
       stopTitleObserver();
       stopWaveTimers();

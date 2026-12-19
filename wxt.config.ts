@@ -2,7 +2,7 @@ import { defineConfig } from 'wxt';
 
 // See https://wxt.dev/api/reference/wxt/interfaces/inlineconfig.html
 export default defineConfig({
-  modules: ['@wxt-dev/module-react'],
+  modules: ['@wxt-dev/module-react', '@wxt-dev/i18n/module'],
   vite: () => ({
     resolve: {
       // Load ONNX Runtime WASM externally from /ort/ instead of bundling
@@ -19,16 +19,16 @@ export default defineConfig({
     chromiumArgs: ["--user-data-dir=./.wxt/chrome-data"],
   },
   manifest: {
-    name: 'AnySub - Live Video Translator',
-    description:
-      'Live bilingual subtitles and searchable transcripts for any tab — private on-device AI that works offline after model download.',
+    default_locale: 'en',
+    name: '__MSG_extName__',
+    description: '__MSG_extDescription__',
     permissions: ['tabCapture', 'offscreen', 'activeTab', 'storage', 'sidePanel'],
     commands: {
       'toggle-capture': {
         suggested_key: {
           default: 'Alt+S',
         },
-        description: 'Start or stop live subtitles',
+        description: '__MSG_toggleCaptureDescription__',
       },
     },
     content_security_policy: {

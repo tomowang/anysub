@@ -1,8 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  MANUAL_LOCALE_OPTIONS,
+  i18n,
+  type UILocaleSetting,
+} from '@/lib/i18n';
+import { useI18n } from '@/lib/use-i18n';
 import {
   DEFAULT_OVERLAY_SETTINGS,
-  SUPPORTED_LANGUAGES,
   TOGGLE_CAPTURE_COMMAND,
+  getLocalizedLanguages,
   isChineseScriptPair,
   toMultilingualModel,
   type CaptureConfig,
@@ -33,47 +39,83 @@ type ApiStatus =
   | 'downloading'
   | 'unavailable';
 
-const ENGLISH_MODEL_OPTIONS: Array<{ id: WhisperModelId; label: string }> = [
-  { id: 'onnx-community/whisper-tiny.en', label: 'Whisper Tiny .en (fastest)' },
-  { id: 'onnx-community/whisper-base.en', label: 'Whisper Base .en (balanced)' },
-  { id: 'onnx-community/whisper-small.en', label: 'Whisper Small .en (best accuracy)' },
-];
-
-const MULTILINGUAL_MODEL_OPTIONS: Array<{ id: WhisperModelId; label: string }> = [
-  { id: 'onnx-community/whisper-tiny', label: 'Whisper Tiny (fastest)' },
-  { id: 'onnx-community/whisper-base', label: 'Whisper Base (balanced)' },
-  { id: 'onnx-community/whisper-small', label: 'Whisper Small (best accuracy)' },
-];
-
-const QUANTIZATION_OPTIONS: Array<{
-  value: WhisperQuantization;
-  label: string;
-  hint: string;
-}> = [
-  {
-    value: 'auto',
-    label: 'Auto',
-    hint: 'Recommended: FP32 encoder + Q4 decoder on WebGPU, Q8 on WASM',
-  },
-  {
-    value: 'quantized',
-    label: 'Compact',
-    hint: '4-bit quantized (smallest download & memory)',
-  },
-  {
-    value: 'fp32',
-    label: 'Full (FP32)',
-    hint: 'Full 32-bit precision (highest accuracy, larger download)',
-  },
-];
-
-const DISPLAY_MODE_OPTIONS: Array<{ mode: SubtitleDisplayMode; label: string }> = [
-  { mode: 'bilingual', label: 'Bilingual' },
-  { mode: 'translated', label: 'Translated' },
-  { mode: 'original', label: 'Original' },
-];
-
 export default function App() {
+  const { localeSetting, resolvedLocale, localeVersion, setLocale } = useI18n();
+
+  useEffect(() => {
+    document.documentElement.lang = resolvedLocale;
+    document.title = i18n.t('popup.pageTitle');
+  }, [resolvedLocale, localeVersion]);
+
+  const localizedLanguages = useMemo(
+    () => getLocalizedLanguages(resolvedLocale),
+    [resolvedLocale],
+  );
+
+  const englishModelOptions = useMemo<Array<{ id: WhisperModelId; label: string }>>(
+    () => [
+      { id: 'onnx-community/whisper-tiny.en', label: i18n.t('popup.models.tinyEn') },
+      { id: 'onnx-community/whisper-base.en', label: i18n.t('popup.models.baseEn') },
+      { id: 'onnx-community/whisper-small.en', label: i18n.t('popup.models.smallEn') },
+    ],
+    [localeVersion],
+  );
+
+  const multilingualModelOptions = useMemo<
+    Array<{ id: WhisperModelId; label: string }>
+  >(
+    () => [
+      { id: 'onnx-community/whisper-tiny', label: i18n.t('popup.models.tiny') },
+      { id: 'onnx-community/whisper-base', label: i18n.t('popup.models.base') },
+      { id: 'onnx-community/whisper-small', label: i18n.t('popup.models.small') },
+    ],
+    [localeVersion],
+  );
+
+  const quantizationOptions = useMemo<
+    Array<{ value: WhisperQuantization; label: string; hint: string }>
+  >(
+    () => [
+      {
+        value: 'auto',
+        label: i18n.t('popup.quantization.auto'),
+        hint: i18n.t('popup.quantization.autoHint'),
+      },
+      {
+        value: 'quantized',
+        label: i18n.t('popup.quantization.compact'),
+        hint: i18n.t('popup.quantization.compactHint'),
+      },
+      {
+        value: 'fp32',
+        label: i18n.t('popup.quantization.fp32'),
+        hint: i18n.t('popup.quantization.fp32Hint'),
+      },
+    ],
+    [localeVersion],
+  );
+
+  const displayModeOptions = useMemo<
+    Array<{ mode: SubtitleDisplayMode; label: string }>
+  >(
+    () => [
+      { mode: 'bilingual', label: i18n.t('common.displayMode.bilingual') },
+      { mode: 'translated', label: i18n.t('common.displayMode.translated') },
+      { mode: 'original', label: i18n.t('common.displayMode.original') },
+    ],
+    [localeVersion],
+  );
+
+  const stateLabels = useMemo<Record<StatusPayload['state'], string>>(
+    () => ({
+      idle: i18n.t('common.state.idle'),
+      loading_models: i18n.t('common.state.loadingModels'),
+      capturing: i18n.t('common.state.capturing'),
+      error: i18n.t('common.state.error'),
+    }),
+    [localeVersion],
+  );
+
   const [activeTab, setActiveTab] = useState<PopupTab>('translate');
 
   const [sourceLang, setSourceLang] = useState('en');
@@ -81,7 +123,7 @@ export default function App() {
   const [modelId, setModelId] = useState<WhisperModelId>('onnx-community/whisper-base');
   const [quantization, setQuantization] = useState<WhisperQuantization>('auto');
 
-  const [status, setStatus] = useState<StatusPayload>({
+  const [status, setStatus] = useState<StatusPayload>(() => ({
     state: 'idle',
     tabId: null,
     config: {
@@ -90,8 +132,8 @@ export default function App() {
       modelId: 'onnx-community/whisper-base',
       quantization: 'auto',
     },
-    message: 'Ready',
-  });
+    message: i18n.t('status.ready'),
+  }));
 
   const [apiStatus, setApiStatus] = useState<ApiStatus>('checking');
   const [localError, setLocalError] = useState<string | null>(null);
@@ -320,9 +362,7 @@ export default function App() {
       if (sourceLang !== targetLang && !isChineseScriptPair(sourceLang, targetLang)) {
         const TranslatorAPI = window.Translator;
         if (!TranslatorAPI) {
-          throw new Error(
-            'Chrome Built-in Translator API is unavailable. Please use Chrome 138+.',
-          );
+          throw new Error(i18n.t('status.errors.translatorUnavailable'));
         }
 
         const avail = await TranslatorAPI.availability({
@@ -333,7 +373,10 @@ export default function App() {
 
         if (avail === 'unavailable') {
           throw new Error(
-            `Translation pair ${sourceLang.toUpperCase()} → ${targetLang.toUpperCase()} is not supported offline by Chrome.`,
+            i18n.t('status.errors.pairUnsupported', [
+              sourceLang.toUpperCase(),
+              targetLang.toUpperCase(),
+            ]),
           );
         }
 
@@ -366,7 +409,7 @@ export default function App() {
       if (controller.signal.aborted) return;
 
       if (!tab?.id) {
-        throw new Error('No active tab found.');
+        throw new Error(i18n.t('status.errors.noActiveTab'));
       }
 
       const effectiveModelId =
@@ -392,7 +435,9 @@ export default function App() {
       ) {
         return;
       }
-      setLocalError(err instanceof Error ? err.message : 'Failed to start');
+      setLocalError(
+        err instanceof Error ? err.message : i18n.t('status.errors.failedToStart'),
+      );
     } finally {
       if (startAbortRef.current === controller) {
         startAbortRef.current = null;
@@ -424,7 +469,7 @@ export default function App() {
         setLocalError(
           err instanceof Error
             ? err.message
-            : 'Failed to open transcript side panel',
+            : i18n.t('status.errors.failedToOpenSidePanel'),
         );
       });
   }
@@ -458,13 +503,15 @@ export default function App() {
       await browser.runtime.sendMessage(resetMsg).catch(() => {});
       setSettingsNotice(
         isReload
-          ? `Cleared ${model.label}; it will re-download on next Start.`
-          : `Deleted cached ${model.label}.`,
+          ? i18n.t('popup.settings.noticeCleared', [model.label])
+          : i18n.t('popup.settings.noticeDeleted', [model.label]),
       );
       await refreshModels();
     } catch (err) {
       setSettingsNotice(
-        err instanceof Error ? err.message : 'Failed to clear Whisper cache.',
+        err instanceof Error
+          ? err.message
+          : i18n.t('popup.settings.noticeClearFailed'),
       );
     } finally {
       setBusyKey(null);
@@ -474,7 +521,7 @@ export default function App() {
   const displayMessage =
     localError ??
     (prewarmProgress !== null
-      ? `Downloading Chrome Translator pack (${prewarmProgress}%)...`
+      ? i18n.t('status.downloadingTranslatorPack', [String(prewarmProgress)])
       : status.message);
 
   const displayProgress = prewarmProgress ?? status.progress;
@@ -501,17 +548,19 @@ export default function App() {
                 className={`badge badge-device badge-${status.device}`}
                 title={
                   status.device === 'webgpu'
-                    ? 'Whisper running on WebGPU (GPU accelerated)'
-                    : 'Whisper running on WebAssembly (CPU)'
+                    ? i18n.t('common.device.webgpuTitle')
+                    : i18n.t('common.device.wasmTitle')
                 }
               >
                 {status.device === 'webgpu' ? 'WebGPU' : 'WASM'}
               </span>
             )}
-            <span className={`badge badge-${status.state}`}>{status.state}</span>
+            <span className={`badge badge-${status.state}`}>
+              {stateLabels[status.state]}
+            </span>
           </div>
         </div>
-        <p className="subtitle">Local Whisper + Chrome Built-in Translator</p>
+        <p className="subtitle">{i18n.t('popup.subtitle')}</p>
       </header>
 
       <nav className="tab-bar" role="tablist">
@@ -521,7 +570,7 @@ export default function App() {
           className={`tab-btn ${activeTab === 'translate' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('translate')}
         >
-          Translate
+          {i18n.t('popup.tabs.translate')}
         </button>
         <button
           role="tab"
@@ -529,7 +578,7 @@ export default function App() {
           className={`tab-btn ${activeTab === 'settings' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('settings')}
         >
-          Settings
+          {i18n.t('popup.tabs.settings')}
         </button>
       </nav>
 
@@ -537,13 +586,13 @@ export default function App() {
         <div className="tab-panel">
           <section className="controls">
             <label className="field">
-              <span>Video Audio Language</span>
+              <span>{i18n.t('popup.fields.sourceLang')}</span>
               <select
                 value={sourceLang}
                 disabled={isRunning}
                 onChange={(e) => handleSourceLangChange(e.target.value)}
               >
-                {SUPPORTED_LANGUAGES.map((lang) => (
+                {localizedLanguages.map((lang) => (
                   <option key={lang.code} value={lang.code}>
                     {lang.label}
                   </option>
@@ -552,13 +601,13 @@ export default function App() {
             </label>
 
             <label className="field">
-              <span>Subtitle Translation Language</span>
+              <span>{i18n.t('popup.fields.targetLang')}</span>
               <select
                 value={targetLang}
                 disabled={isRunning}
                 onChange={(e) => handleTargetLangChange(e.target.value)}
               >
-                {SUPPORTED_LANGUAGES.map((lang) => (
+                {localizedLanguages.map((lang) => (
                   <option key={lang.code} value={lang.code}>
                     {lang.label}
                   </option>
@@ -567,7 +616,7 @@ export default function App() {
             </label>
 
             <label className="field">
-              <span>Whisper Model (Local)</span>
+              <span>{i18n.t('popup.fields.whisperModel')}</span>
               <select
                 value={modelId}
                 disabled={isRunning}
@@ -577,15 +626,15 @@ export default function App() {
               >
                 {sourceLang === 'en' ? (
                   <>
-                    <optgroup label="English-only (faster & more accurate)">
-                      {ENGLISH_MODEL_OPTIONS.map((m) => (
+                    <optgroup label={i18n.t('popup.modelGroups.englishOnly')}>
+                      {englishModelOptions.map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.label}
                         </option>
                       ))}
                     </optgroup>
-                    <optgroup label="Multilingual">
-                      {MULTILINGUAL_MODEL_OPTIONS.map((m) => (
+                    <optgroup label={i18n.t('popup.modelGroups.multilingual')}>
+                      {multilingualModelOptions.map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.label}
                         </option>
@@ -593,7 +642,7 @@ export default function App() {
                     </optgroup>
                   </>
                 ) : (
-                  MULTILINGUAL_MODEL_OPTIONS.map((m) => (
+                  multilingualModelOptions.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.label}
                     </option>
@@ -603,13 +652,13 @@ export default function App() {
             </label>
 
             <div className="field">
-              <span>Model Precision</span>
+              <span>{i18n.t('popup.fields.modelPrecision')}</span>
               <div
                 className="segmented-control"
                 role="radiogroup"
-                aria-label="Whisper model precision"
+                aria-label={i18n.t('popup.fields.modelPrecisionAria')}
               >
-                {QUANTIZATION_OPTIONS.map((opt) => (
+                {quantizationOptions.map((opt) => (
                   <button
                     key={opt.value}
                     type="button"
@@ -628,14 +677,14 @@ export default function App() {
           </section>
 
           <div className={`api-pill api-${apiStatus}`}>
-            {apiStatus === 'checking' && 'Checking Chrome Translator API...'}
-            {apiStatus === 'same_lang' && 'Transcription only (same source & target)'}
-            {apiStatus === 'local_convert' && 'Local Chinese script conversion ready (offline)'}
-            {apiStatus === 'available' && 'Chrome Translator ready (offline)'}
-            {apiStatus === 'downloadable' && 'Translator pack will download on Start'}
-            {apiStatus === 'downloading' && 'Translator pack downloading...'}
-            {apiStatus === 'unavailable' && 'Language pair unavailable in Chrome Translator'}
-            {apiStatus === 'missing' && 'Chrome Translator API not found (needs Chrome 138+)'}
+            {apiStatus === 'checking' && i18n.t('popup.api.checking')}
+            {apiStatus === 'same_lang' && i18n.t('popup.api.sameLang')}
+            {apiStatus === 'local_convert' && i18n.t('popup.api.localConvert')}
+            {apiStatus === 'available' && i18n.t('popup.api.available')}
+            {apiStatus === 'downloadable' && i18n.t('popup.api.downloadable')}
+            {apiStatus === 'downloading' && i18n.t('popup.api.downloading')}
+            {apiStatus === 'unavailable' && i18n.t('popup.api.unavailable')}
+            {apiStatus === 'missing' && i18n.t('popup.api.missing')}
           </div>
 
           <div className="actions">
@@ -645,18 +694,18 @@ export default function App() {
                 disabled={!canStart}
                 onClick={handleStart}
               >
-                Start Live Subtitles
+                {i18n.t('popup.actions.startSubtitles')}
               </button>
             ) : (
               <button className="btn btn-danger" onClick={handleStop}>
-                Stop
+                {i18n.t('common.actions.stop')}
               </button>
             )}
             <button
               type="button"
               className="btn btn-secondary btn-sidepanel"
               disabled={currentWindowId === null}
-              title="Open full-height searchable transcript in Chrome Side Panel"
+              title={i18n.t('popup.actions.openTranscriptTitle')}
               onClick={handleOpenSidePanel}
             >
               <svg
@@ -672,7 +721,7 @@ export default function App() {
                 <rect x="2" y="2.5" width="12" height="11" rx="2" />
                 <line x1="10" y1="2.5" x2="10" y2="13.5" />
               </svg>
-              <span>Transcript</span>
+              <span>{i18n.t('popup.actions.transcript')}</span>
             </button>
           </div>
 
@@ -698,13 +747,35 @@ export default function App() {
         <div className="tab-panel settings-panel">
           <div className="settings-section">
             <div className="section-header">
-              <h2>Overlay Appearance</h2>
+              <h2>{i18n.t('popup.settings.interfaceLanguage')}</h2>
+            </div>
+            <div className="field">
+              <select
+                aria-label={i18n.t('popup.settings.interfaceLanguage')}
+                value={localeSetting}
+                onChange={(e) => setLocale(e.target.value as UILocaleSetting)}
+              >
+                <option value="auto">
+                  {i18n.t('popup.settings.languageAuto')}
+                </option>
+                {MANUAL_LOCALE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="settings-section">
+            <div className="section-header">
+              <h2>{i18n.t('popup.settings.overlayAppearance')}</h2>
               <div className="section-actions">
                 <button
                   className="mini-btn"
                   onClick={() => updateOverlaySettings(DEFAULT_OVERLAY_SETTINGS)}
                 >
-                  Reset
+                  {i18n.t('common.actions.reset')}
                 </button>
               </div>
             </div>
@@ -712,10 +783,14 @@ export default function App() {
             <div className="appearance-card">
               <div className="appearance-row">
                 <div className="appearance-label">
-                  <span>Display Mode</span>
+                  <span>{i18n.t('popup.settings.displayMode')}</span>
                 </div>
-                <div className="segmented-control" role="radiogroup" aria-label="Subtitle display mode">
-                  {DISPLAY_MODE_OPTIONS.map((opt) => (
+                <div
+                  className="segmented-control"
+                  role="radiogroup"
+                  aria-label={i18n.t('popup.settings.displayModeAria')}
+                >
+                  {displayModeOptions.map((opt) => (
                     <button
                       key={opt.mode}
                       type="button"
@@ -732,7 +807,7 @@ export default function App() {
 
               <label className="appearance-row">
                 <div className="appearance-label">
-                  <span>Font Size</span>
+                  <span>{i18n.t('popup.settings.fontSize')}</span>
                   <span className="appearance-value">{overlaySettings.fontSize}px</span>
                 </div>
                 <input
@@ -750,7 +825,7 @@ export default function App() {
 
               <label className="appearance-row">
                 <div className="appearance-label">
-                  <span>Background Opacity</span>
+                  <span>{i18n.t('popup.settings.backgroundOpacity')}</span>
                   <span className="appearance-value">
                     {Math.round(overlaySettings.opacity * 100)}%
                   </span>
@@ -772,59 +847,68 @@ export default function App() {
 
           <div className="settings-section">
             <div className="section-header">
-              <h2>Keyboard Shortcuts</h2>
+              <h2>{i18n.t('popup.settings.keyboardShortcuts')}</h2>
               <div className="section-actions">
                 <button
                   className="mini-btn"
                   onClick={handleOpenChromeShortcuts}
                 >
-                  Customize
+                  {i18n.t('popup.settings.customize')}
                 </button>
               </div>
             </div>
 
             <div className="shortcut-card">
-              <span className="shortcut-label">Start / Stop Subtitles</span>
+              <span className="shortcut-label">
+                {i18n.t('popup.settings.toggleSubtitlesLabel')}
+              </span>
               <kbd className={`shortcut-kbd ${toggleShortcut ? '' : 'is-unset'}`}>
-                {toggleShortcut || 'Not set'}
+                {toggleShortcut || i18n.t('popup.settings.shortcutNotSet')}
               </kbd>
             </div>
           </div>
 
           <div className="settings-section">
             <div className="section-header">
-              <h2>Chrome Translator Packs</h2>
+              <h2>{i18n.t('popup.settings.translatorPacks')}</h2>
             </div>
             <button
               className="btn btn-secondary"
               onClick={handleOpenChromeTranslatorInternals}
             >
-              Manage Chrome Translator Packs
+              {i18n.t('popup.settings.manageTranslatorPacks')}
             </button>
             <p className="hint-text">
-              Opens chrome://on-device-translation-internals to view installed
-              packs, install, or uninstall them.
+              {i18n.t('popup.settings.translatorPacksHint')}
             </p>
           </div>
 
           <div className="settings-section">
             <div className="section-header">
-              <h2>Whisper Cache ({formatBytes(totalWhisperBytes)})</h2>
+              <h2>
+                {i18n.t('popup.settings.whisperCache', [
+                  formatBytes(totalWhisperBytes),
+                ])}
+              </h2>
               <div className="section-actions">
                 <button
                   className="mini-btn"
                   disabled={isLoadingSettings}
                   onClick={() => void refreshModels()}
                 >
-                  Refresh
+                  {i18n.t('common.actions.refresh')}
                 </button>
               </div>
             </div>
 
             {isLoadingSettings ? (
-              <div className="empty-state">Calculating cache size...</div>
+              <div className="empty-state">
+                {i18n.t('popup.settings.calculatingCache')}
+              </div>
             ) : whisperModels.length === 0 ? (
-              <div className="empty-state">No Whisper models cached yet.</div>
+              <div className="empty-state">
+                {i18n.t('popup.settings.noCachedModels')}
+              </div>
             ) : (
               <ul className="model-list">
                 {whisperModels.map((model) => {
@@ -835,7 +919,8 @@ export default function App() {
                       <div className="model-meta">
                         <span className="model-name">{model.label}</span>
                         <span className="model-sub">
-                          {formatBytes(model.sizeBytes)} · {model.fileCount} files
+                          {formatBytes(model.sizeBytes)} ·{' '}
+                          {i18n.t('popup.settings.fileCount', model.fileCount)}
                         </span>
                       </div>
                       <div className="model-actions">
@@ -844,14 +929,14 @@ export default function App() {
                           disabled={busy || isRunning}
                           onClick={() => void handleDeleteWhisper(model, true)}
                         >
-                          {busy ? '...' : 'Reload'}
+                          {busy ? '...' : i18n.t('common.actions.reload')}
                         </button>
                         <button
                           className="mini-btn mini-btn-danger"
                           disabled={busy || isRunning}
                           onClick={() => void handleDeleteWhisper(model, false)}
                         >
-                          Delete
+                          {i18n.t('common.actions.delete')}
                         </button>
                       </div>
                     </li>

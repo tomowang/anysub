@@ -12,50 +12,96 @@ export interface LanguageOption {
   code: string;
   /** Whisper language name (e.g. 'spanish', 'english', 'chinese') */
   whisperName: string;
+  /** Native endonym displayed alongside the localized name */
+  nativeName: string;
+  /** Fallback English label */
   label: string;
 }
 
 export const SUPPORTED_LANGUAGES: LanguageOption[] = [
-  { code: 'ar', whisperName: 'arabic', label: 'Arabic (العربية)' },
-  { code: 'bn', whisperName: 'bengali', label: 'Bengali (বাংলা)' },
-  { code: 'bg', whisperName: 'bulgarian', label: 'Bulgarian (Български)' },
-  { code: 'zh', whisperName: 'chinese', label: 'Chinese (Simplified · 简体中文)' },
-  { code: 'zh-Hant', whisperName: 'chinese', label: 'Chinese (Traditional · 繁體中文)' },
-  { code: 'hr', whisperName: 'croatian', label: 'Croatian (Hrvatski)' },
-  { code: 'cs', whisperName: 'czech', label: 'Czech (Čeština)' },
-  { code: 'da', whisperName: 'danish', label: 'Danish (Dansk)' },
-  { code: 'nl', whisperName: 'dutch', label: 'Dutch (Nederlands)' },
-  { code: 'en', whisperName: 'english', label: 'English' },
-  { code: 'fi', whisperName: 'finnish', label: 'Finnish (Suomi)' },
-  { code: 'fr', whisperName: 'french', label: 'French (Français)' },
-  { code: 'de', whisperName: 'german', label: 'German (Deutsch)' },
-  { code: 'el', whisperName: 'greek', label: 'Greek (Ελληνικά)' },
-  { code: 'he', whisperName: 'hebrew', label: 'Hebrew (עברית)' },
-  { code: 'hi', whisperName: 'hindi', label: 'Hindi (हिन्दी)' },
-  { code: 'hu', whisperName: 'hungarian', label: 'Hungarian (Magyar)' },
-  { code: 'id', whisperName: 'indonesian', label: 'Indonesian (Bahasa Indonesia)' },
-  { code: 'it', whisperName: 'italian', label: 'Italian (Italiano)' },
-  { code: 'ja', whisperName: 'japanese', label: 'Japanese (日本語)' },
-  { code: 'kn', whisperName: 'kannada', label: 'Kannada (ಕನ್ನಡ)' },
-  { code: 'ko', whisperName: 'korean', label: 'Korean (한국어)' },
-  { code: 'lt', whisperName: 'lithuanian', label: 'Lithuanian (Lietuvių)' },
-  { code: 'mr', whisperName: 'marathi', label: 'Marathi (मराठी)' },
-  { code: 'no', whisperName: 'norwegian', label: 'Norwegian (Norsk)' },
-  { code: 'pl', whisperName: 'polish', label: 'Polish (Polski)' },
-  { code: 'pt', whisperName: 'portuguese', label: 'Portuguese (Português)' },
-  { code: 'ro', whisperName: 'romanian', label: 'Romanian (Română)' },
-  { code: 'ru', whisperName: 'russian', label: 'Russian (Русский)' },
-  { code: 'sk', whisperName: 'slovak', label: 'Slovak (Slovenčina)' },
-  { code: 'sl', whisperName: 'slovenian', label: 'Slovenian (Slovenščina)' },
-  { code: 'es', whisperName: 'spanish', label: 'Spanish (Español)' },
-  { code: 'sv', whisperName: 'swedish', label: 'Swedish (Svenska)' },
-  { code: 'ta', whisperName: 'tamil', label: 'Tamil (தமிழ்)' },
-  { code: 'te', whisperName: 'telugu', label: 'Telugu (తెలుగు)' },
-  { code: 'th', whisperName: 'thai', label: 'Thai (ไทย)' },
-  { code: 'tr', whisperName: 'turkish', label: 'Turkish (Türkçe)' },
-  { code: 'uk', whisperName: 'ukrainian', label: 'Ukrainian (Українська)' },
-  { code: 'vi', whisperName: 'vietnamese', label: 'Vietnamese (Tiếng Việt)' },
+  { code: 'ar', whisperName: 'arabic', nativeName: 'العربية', label: 'Arabic (العربية)' },
+  { code: 'bn', whisperName: 'bengali', nativeName: 'বাংলা', label: 'Bengali (বাংলা)' },
+  { code: 'bg', whisperName: 'bulgarian', nativeName: 'Български', label: 'Bulgarian (Български)' },
+  { code: 'zh', whisperName: 'chinese', nativeName: '简体中文', label: 'Chinese (Simplified · 简体中文)' },
+  { code: 'zh-Hant', whisperName: 'chinese', nativeName: '繁體中文', label: 'Chinese (Traditional · 繁體中文)' },
+  { code: 'hr', whisperName: 'croatian', nativeName: 'Hrvatski', label: 'Croatian (Hrvatski)' },
+  { code: 'cs', whisperName: 'czech', nativeName: 'Čeština', label: 'Czech (Čeština)' },
+  { code: 'da', whisperName: 'danish', nativeName: 'Dansk', label: 'Danish (Dansk)' },
+  { code: 'nl', whisperName: 'dutch', nativeName: 'Nederlands', label: 'Dutch (Nederlands)' },
+  { code: 'en', whisperName: 'english', nativeName: 'English', label: 'English' },
+  { code: 'fi', whisperName: 'finnish', nativeName: 'Suomi', label: 'Finnish (Suomi)' },
+  { code: 'fr', whisperName: 'french', nativeName: 'Français', label: 'French (Français)' },
+  { code: 'de', whisperName: 'german', nativeName: 'Deutsch', label: 'German (Deutsch)' },
+  { code: 'el', whisperName: 'greek', nativeName: 'Ελληνικά', label: 'Greek (Ελληνικά)' },
+  { code: 'he', whisperName: 'hebrew', nativeName: 'עברית', label: 'Hebrew (עברית)' },
+  { code: 'hi', whisperName: 'hindi', nativeName: 'हिन्दी', label: 'Hindi (हिन्दी)' },
+  { code: 'hu', whisperName: 'hungarian', nativeName: 'Magyar', label: 'Hungarian (Magyar)' },
+  { code: 'id', whisperName: 'indonesian', nativeName: 'Bahasa Indonesia', label: 'Indonesian (Bahasa Indonesia)' },
+  { code: 'it', whisperName: 'italian', nativeName: 'Italiano', label: 'Italian (Italiano)' },
+  { code: 'ja', whisperName: 'japanese', nativeName: '日本語', label: 'Japanese (日本語)' },
+  { code: 'kn', whisperName: 'kannada', nativeName: 'ಕನ್ನಡ', label: 'Kannada (ಕನ್ನಡ)' },
+  { code: 'ko', whisperName: 'korean', nativeName: '한국어', label: 'Korean (한국어)' },
+  { code: 'lt', whisperName: 'lithuanian', nativeName: 'Lietuvių', label: 'Lithuanian (Lietuvių)' },
+  { code: 'mr', whisperName: 'marathi', nativeName: 'मराठी', label: 'Marathi (मराठी)' },
+  { code: 'no', whisperName: 'norwegian', nativeName: 'Norsk', label: 'Norwegian (Norsk)' },
+  { code: 'pl', whisperName: 'polish', nativeName: 'Polski', label: 'Polish (Polski)' },
+  { code: 'pt', whisperName: 'portuguese', nativeName: 'Português', label: 'Portuguese (Português)' },
+  { code: 'ro', whisperName: 'romanian', nativeName: 'Română', label: 'Romanian (Română)' },
+  { code: 'ru', whisperName: 'russian', nativeName: 'Русский', label: 'Russian (Русский)' },
+  { code: 'sk', whisperName: 'slovak', nativeName: 'Slovenčina', label: 'Slovak (Slovenčina)' },
+  { code: 'sl', whisperName: 'slovenian', nativeName: 'Slovenščina', label: 'Slovenian (Slovenščina)' },
+  { code: 'es', whisperName: 'spanish', nativeName: 'Español', label: 'Spanish (Español)' },
+  { code: 'sv', whisperName: 'swedish', nativeName: 'Svenska', label: 'Swedish (Svenska)' },
+  { code: 'ta', whisperName: 'tamil', nativeName: 'தமிழ்', label: 'Tamil (தமிழ்)' },
+  { code: 'te', whisperName: 'telugu', nativeName: 'తెలుగు', label: 'Telugu (తెలుగు)' },
+  { code: 'th', whisperName: 'thai', nativeName: 'ไทย', label: 'Thai (ไทย)' },
+  { code: 'tr', whisperName: 'turkish', nativeName: 'Türkçe', label: 'Turkish (Türkçe)' },
+  { code: 'uk', whisperName: 'ukrainian', nativeName: 'Українська', label: 'Ukrainian (Українська)' },
+  { code: 'vi', whisperName: 'vietnamese', nativeName: 'Tiếng Việt', label: 'Vietnamese (Tiếng Việt)' },
 ];
+
+export function getUILocale(): string {
+  try {
+    const uiLang = browser.i18n?.getUILanguage?.();
+    if (uiLang) return uiLang.replace(/_/g, '-');
+  } catch {
+    // Fallback outside extension runtime
+  }
+  if (typeof navigator !== 'undefined' && navigator.language) {
+    return navigator.language;
+  }
+  return 'en';
+}
+
+export function getLocalizedLanguages(
+  uiLocale = getUILocale(),
+): Array<{ code: string; label: string }> {
+  let displayNames: Intl.DisplayNames | null = null;
+  try {
+    displayNames = new Intl.DisplayNames([uiLocale], { type: 'language' });
+  } catch {
+    displayNames = null;
+  }
+
+  const items = SUPPORTED_LANGUAGES.map((lang) => {
+    const lookupCode = lang.code === 'zh' ? 'zh-Hans' : lang.code;
+    const rawLocalized = displayNames?.of(lookupCode);
+    if (!rawLocalized || rawLocalized === lookupCode) {
+      return { code: lang.code, label: lang.label };
+    }
+    const localized =
+      rawLocalized.charAt(0).toLocaleUpperCase(uiLocale) +
+      rawLocalized.slice(1);
+    const label =
+      localized.toLocaleLowerCase(uiLocale) ===
+      lang.nativeName.toLocaleLowerCase(uiLocale)
+        ? localized
+        : `${localized} (${lang.nativeName})`;
+    return { code: lang.code, label };
+  });
+
+  return items.sort((a, b) => a.label.localeCompare(b.label, uiLocale));
+}
 
 export type WhisperModelId =
   | 'onnx-community/whisper-tiny'
@@ -154,6 +200,11 @@ export type ExtensionMessage =
   | {
       target: 'background';
       type: 'GET_OVERLAY_SUPPRESSED';
+    }
+  | {
+      target: 'background';
+      type: 'GET_I18N_BUNDLE';
+      locale: string;
     }
   | {
       target: 'background';

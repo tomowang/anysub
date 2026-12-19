@@ -1,4 +1,11 @@
 import {
+  i18n,
+  initI18n,
+  loadExtensionLocaleBundle,
+  sanitizeUILocale,
+  subscribeI18n,
+} from '@/lib/i18n';
+import {
   DEFAULT_OVERLAY_SETTINGS,
   SIDEPANEL_PORT_NAME,
   SUPPORTED_LANGUAGES,
@@ -49,7 +56,7 @@ let currentStatus: StatusPayload = {
   state: 'idle',
   tabId: null,
   config: DEFAULT_CONFIG,
-  message: 'Ready',
+  message: '',
 };
 
 let overlaySettings: OverlaySettings = { ...DEFAULT_OVERLAY_SETTINGS };
@@ -132,7 +139,7 @@ function sanitizeStoredStatus(
       state: 'idle',
       tabId: null,
       config: fallbackConfig,
-      message: 'Ready',
+      message: i18n.t('status.ready'),
     };
   }
   const input = raw as Partial<StatusPayload>;
@@ -150,7 +157,7 @@ function sanitizeStoredStatus(
   const message =
     typeof input.message === 'string' && input.message.length > 0
       ? input.message
-      : 'Ready';
+      : i18n.t('status.ready');
   const progress =
     typeof input.progress === 'number' && Number.isFinite(input.progress)
       ? input.progress
@@ -179,6 +186,7 @@ function persistStatusNow() {
 }
 
 const storageReady = Promise.all([
+  initI18n().catch(() => {}),
   browser.storage.local
     .get([OVERLAY_SETTINGS_STORAGE_KEY, CAPTURE_CONFIG_STORAGE_KEY])
     .catch(() => ({}) as Record<string, unknown>),
@@ -189,7 +197,7 @@ const storageReady = Promise.all([
     .getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })
     .catch(() => []),
 ])
-  .then(([localRes, sessionRes, offscreenContexts]) => {
+  .then(([, localRes, sessionRes, offscreenContexts]) => {
     overlaySettings = sanitizeOverlaySettings(
       localRes[OVERLAY_SETTINGS_STORAGE_KEY],
     );
@@ -219,7 +227,7 @@ const storageReady = Promise.all([
           state: 'idle',
           tabId: null,
           config: hasLiveConfigUpdate ? currentStatus.config : savedConfig,
-          message: 'Ready',
+          message: i18n.t('status.ready'),
         };
         persistStatusNow();
       } else {
@@ -409,7 +417,8 @@ async function getTabPageInfo(
 }
 
 async function formatStartCaptureError(err: unknown): Promise<string> {
-  const raw = err instanceof Error ? err.message : 'Failed to start capture';
+  const raw =
+    err instanceof Error ? err.message : i18n.t('status.errors.failedToStartCapture');
   if (/not been invoked|activeTab/i.test(raw)) {
     let shortcut = '';
     try {
@@ -420,8 +429,8 @@ async function formatStartCaptureError(err: unknown): Promise<string> {
       shortcut = '';
     }
     return shortcut
-      ? `Click the AnySub toolbar icon or press ${shortcut} on this tab to start capturing audio.`
-      : 'Click the AnySub toolbar icon on this tab to start capturing audio.';
+      ? i18n.t('status.errors.clickIconOrShortcut', [shortcut])
+      : i18n.t('status.errors.clickIcon');
   }
   return raw;
 }
@@ -440,7 +449,7 @@ async function handleStartCapture(
         reject(
           new Error(
             browser.runtime.lastError?.message ??
-              'Failed to get tab media stream ID',
+              i18n.t('status.errors.failedToGetStreamId'),
           ),
         );
         return;
@@ -458,7 +467,7 @@ async function handleStartCapture(
     state: 'loading_models',
     tabId,
     config: currentStatus.config,
-    message: 'Starting audio capture...',
+    message: i18n.t('status.startingCapture'),
     device: undefined,
   };
   broadcastStatus();
@@ -473,7 +482,9 @@ async function handleStartCapture(
       getTabPageInfo(tabId),
       hasOpenSidePanel(),
     ]);
-    if (seq !== captureRequestSeq) return { ok: false, error: 'Cancelled' };
+    if (seq !== captureRequestSeq) {
+      return { ok: false, error: i18n.t('status.cancelled') };
+    }
 
     const config = currentStatus.config;
 
@@ -530,9 +541,13 @@ async function handleStartCapture(
     await browser.runtime.sendMessage(startMsg);
     return { ok: true };
   } catch (err) {
-    if (seq !== captureRequestSeq) return { ok: false, error: 'Cancelled' };
+    if (seq !== captureRequestSeq) {
+      return { ok: false, error: i18n.t('status.cancelled') };
+    }
     const message = await formatStartCaptureError(err);
-    if (seq !== captureRequestSeq) return { ok: false, error: 'Cancelled' };
+    if (seq !== captureRequestSeq) {
+      return { ok: false, error: i18n.t('status.cancelled') };
+    }
     currentStatus = {
       ...currentStatus,
       state: 'error',
@@ -566,7 +581,7 @@ async function handleStopCapture() {
     ...currentStatus,
     state: 'idle',
     tabId: null,
-    message: 'Stopped',
+    message: i18n.t('status.stopped'),
     progress: undefined,
     device: undefined,
   };
@@ -575,6 +590,27 @@ async function handleStopCapture() {
 }
 
 export default defineBackground(() => {
+  void initI18n().then(() => {
+    if (!hasLiveStatusUpdate && !currentStatus.message) {
+      currentStatus = {
+        ...currentStatus,
+        message: i18n.t('status.ready'),
+      };
+    }
+  });
+
+  subscribeI18n(() => {
+    void storageReady.then(() => {
+      if (currentStatus.state === 'idle') {
+        currentStatus = {
+          ...currentStatus,
+          message: i18n.t('status.ready'),
+        };
+        broadcastStatus();
+      }
+    });
+  });
+
   browser.runtime.onConnect.addListener((port) => {
     if (port.name !== SIDEPANEL_PORT_NAME) return;
     sidePanelPorts.add(port);
@@ -721,13 +757,24 @@ export default defineBackground(() => {
         });
         return true;
       }
+      case 'GET_I18N_BUNDLE': {
+        const sanitized = sanitizeUILocale(msg.locale);
+        if (sanitized === 'auto') {
+          sendResponse({ messages: null });
+          return;
+        }
+        void loadExtensionLocaleBundle(sanitized)
+          .then((messages) => sendResponse({ messages }))
+          .catch(() => sendResponse({ messages: null }));
+        return true;
+      }
       case 'OPEN_SIDE_PANEL': {
         const windowId =
           typeof msg.windowId === 'number'
             ? msg.windowId
             : sender.tab?.windowId;
         if (typeof windowId !== 'number') {
-          sendResponse({ ok: false, error: 'No target window available' });
+          sendResponse({ ok: false, error: i18n.t('status.errors.noTargetWindow') });
           return;
         }
         void browser.sidePanel
@@ -746,7 +793,7 @@ export default defineBackground(() => {
             const error =
               err instanceof Error
                 ? err.message
-                : 'Failed to open side panel';
+                : i18n.t('status.errors.failedToOpenSidePanel');
             console.warn('[AnySub Background] sidePanel.open failed:', error);
             sendResponse({ ok: false, error });
           });

@@ -1,4 +1,5 @@
 import { pipeline, env } from '@huggingface/transformers';
+import { i18n, initI18n } from '@/lib/i18n';
 import {
   getWhisperLanguageName,
   isChineseScriptPair,
@@ -42,6 +43,8 @@ const MAX_PENDING_SEGMENTS = 3; // Cap queued sentences to keep live latency low
 const MAX_CONSECUTIVE_SPEECH_ERRORS = 3;
 const SILENCE_RMS_THRESHOLD = 0.005;
 const AUDIO_LEVEL_INTERVAL_MS = 80;
+
+const i18nReady = initI18n();
 
 let vad: SileroVADChunker | null = null;
 let transcriber: ASRPipeline | null = null;
@@ -118,7 +121,7 @@ async function initVAD() {
     return;
   }
 
-  notifyStatus('loading_models', 'Loading Silero VAD model...');
+  notifyStatus('loading_models', i18n.t('status.loadingVad'));
   vad = await SileroVADChunker.create({
     modelUrl: VAD_MODEL_URL,
     wasmPaths: ORT_WASM_PATHS,
@@ -148,10 +151,14 @@ async function initWhisper(
   sessionId: number,
 ) {
   const modelKey = `${modelId}:${quantization}`;
+  const shortModelName = modelId.split('/').pop() ?? modelId;
   if (transcriber && loadedModelKey === modelKey && activeDevice) {
     notifyStatus(
       'loading_models',
-      `Using cached Whisper (${modelId.split('/').pop()}) on ${activeDevice.toUpperCase()}...`,
+      i18n.t('status.usingCachedWhisper', [
+        shortModelName,
+        activeDevice.toUpperCase(),
+      ]),
       undefined,
       activeDevice,
     );
@@ -168,7 +175,10 @@ async function initWhisper(
   let attemptDevice: InferenceDevice = useWebGPU ? 'webgpu' : 'wasm';
   notifyStatus(
     'loading_models',
-    `Loading Whisper (${modelId.split('/').pop()}) on ${attemptDevice.toUpperCase()}...`,
+    i18n.t('status.loadingWhisper', [
+      shortModelName,
+      attemptDevice.toUpperCase(),
+    ]),
     0,
     attemptDevice,
   );
@@ -180,11 +190,13 @@ async function initWhisper(
   }) => {
     if (sessionId !== captureSessionId) return;
     if (info.status === 'progress' && typeof info.progress === 'number') {
-      const fileName = info.file?.split('/').pop() ?? 'weights';
+      const fileName =
+        info.file?.split('/').pop() ?? i18n.t('status.weightsFallback');
+      const pct = Math.round(info.progress);
       notifyStatus(
         'loading_models',
-        `Downloading ${fileName} (${Math.round(info.progress)}%)`,
-        Math.round(info.progress),
+        i18n.t('status.downloadingFile', [fileName, String(pct)]),
+        pct,
         attemptDevice,
       );
     }
@@ -204,7 +216,7 @@ async function initWhisper(
       attemptDevice = 'wasm';
       notifyStatus(
         'loading_models',
-        'WebGPU unavailable, falling back to WASM...',
+        i18n.t('status.webgpuFallback'),
         undefined,
         'wasm',
       );
@@ -245,9 +257,7 @@ async function initTranslator(
 
   const TranslatorAPI = window.Translator;
   if (!TranslatorAPI) {
-    throw new Error(
-      'Chrome Built-in Translator API is not available in this browser (requires Chrome 138+).',
-    );
+    throw new Error(i18n.t('status.errors.translatorUnavailable'));
   }
 
   const availability = await TranslatorAPI.availability({
@@ -258,13 +268,16 @@ async function initTranslator(
 
   if (availability === 'unavailable') {
     throw new Error(
-      `Offline translation for ${sourceLang} -> ${targetLang} is unavailable in Chrome.`,
+      i18n.t('status.errors.pairUnsupported', [
+        sourceLang.toUpperCase(),
+        targetLang.toUpperCase(),
+      ]),
     );
   }
 
   notifyStatus(
     'loading_models',
-    `Initializing Chrome Translator (${sourceLang} → ${targetLang})...`,
+    i18n.t('status.initializingTranslator', [sourceLang, targetLang]),
   );
 
   translator?.destroy();
@@ -281,7 +294,7 @@ async function initTranslator(
           const pct = Math.round(e.loaded * 100);
           notifyStatus(
             'loading_models',
-            `Downloading Translator model (${pct}%)...`,
+            i18n.t('status.downloadingTranslatorModel', [String(pct)]),
             pct,
           );
         });
@@ -290,7 +303,10 @@ async function initTranslator(
   } catch (err) {
     if (availability === 'downloadable') {
       throw new Error(
-        `Translator pack (${sourceLang} → ${targetLang}) needs to be downloaded first. Open the AnySub popup and click Start once.`,
+        i18n.t('status.errors.translatorPackNeedsDownload', [
+          sourceLang,
+          targetLang,
+        ]),
       );
     }
     throw err;
@@ -476,8 +492,8 @@ async function drainSpeechQueue() {
       if (consecutiveSpeechErrors >= MAX_CONSECUTIVE_SPEECH_ERRORS) {
         const message =
           err instanceof Error
-            ? `Transcription failed: ${err.message}`
-            : 'Repeated transcription/translation errors';
+            ? i18n.t('status.errors.transcriptionFailed', [err.message])
+            : i18n.t('status.errors.repeatedSpeechErrors');
         await stopCapture(false);
         notifyStatus('error', message, undefined, undefined, bgSessionId);
       }
@@ -527,7 +543,13 @@ async function stopCapture(emitIdle = true) {
   await teardownCaptureState();
 
   if (emitIdle) {
-    notifyStatus('idle', 'Stopped.', undefined, undefined, prevBgSessionId);
+    notifyStatus(
+      'idle',
+      i18n.t('status.stopped'),
+      undefined,
+      undefined,
+      prevBgSessionId,
+    );
   }
 }
 
@@ -542,6 +564,7 @@ async function startCapture(
   const isStale = () => sessionId !== captureSessionId;
 
   await teardownCaptureState();
+  await i18nReady;
   if (isStale()) return;
 
   try {
@@ -606,14 +629,19 @@ async function startCapture(
 
     notifyStatus(
       'capturing',
-      `Listening (${config.sourceLang.toUpperCase()} → ${config.targetLang.toUpperCase()})`,
+      i18n.t('status.listening', [
+        config.sourceLang.toUpperCase(),
+        config.targetLang.toUpperCase(),
+      ]),
       undefined,
       activeDevice ?? undefined,
     );
   } catch (err) {
     if (isStale()) return;
     const message =
-      err instanceof Error ? err.message : 'Failed to start capture';
+      err instanceof Error
+        ? err.message
+        : i18n.t('status.errors.failedToStartCapture');
     console.error('[AnySub Offscreen] startCapture failed:', err);
     await stopCapture(false);
     notifyStatus('error', message, undefined, undefined, bgSessionId);

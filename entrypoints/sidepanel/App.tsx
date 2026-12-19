@@ -8,6 +8,8 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
+import { i18n } from '@/lib/i18n';
+import { useI18n } from '@/lib/use-i18n';
 import {
   SIDEPANEL_PORT_NAME,
   isChineseScriptPair,
@@ -36,27 +38,7 @@ import './App.css';
 
 const AUTO_SCROLL_THRESHOLD_PX = 48;
 const WAVE_BAR_COUNT = 28;
-
-const DISPLAY_MODE_OPTIONS: Array<{ mode: SubtitleDisplayMode; label: string }> = [
-  { mode: 'bilingual', label: 'Bilingual' },
-  { mode: 'translated', label: 'Translated' },
-  { mode: 'original', label: 'Original' },
-];
-
 const TIMESTAMP_CYCLE: TimestampFormat[] = ['elapsed', 'clock', 'hidden'];
-
-const TIMESTAMP_LABELS: Record<TimestampFormat, { label: string; title: string }> = {
-  elapsed: { label: '00:00', title: 'Timestamps: Elapsed (click to switch to clock time)' },
-  clock: { label: 'Clock', title: 'Timestamps: Clock time (click to hide timestamps)' },
-  hidden: { label: 'No time', title: 'Timestamps: Hidden (click to show elapsed time)' },
-};
-
-const STATE_LABELS: Record<StatusPayload['state'], string> = {
-  idle: 'Idle',
-  loading_models: 'Loading',
-  capturing: 'Live',
-  error: 'Error',
-};
 
 async function copyToClipboard(text: string): Promise<boolean> {
   if (!text) return false;
@@ -84,7 +66,13 @@ function downloadTextFile(filename: string, content: string) {
  * Isolated audio meter component so 12Hz AUDIO_LEVEL updates do not re-render
  * the full transcript list.
  */
-const AudioWave = memo(function AudioWave({ active }: { active: boolean }) {
+const AudioWave = memo(function AudioWave({
+  active,
+  title,
+}: {
+  active: boolean;
+  title: string;
+}) {
   const [samples, setSamples] = useState<number[]>(() =>
     new Array<number>(WAVE_BAR_COUNT).fill(0),
   );
@@ -159,7 +147,11 @@ const AudioWave = memo(function AudioWave({ active }: { active: boolean }) {
   if (!active) return null;
 
   return (
-    <div className="sp-wave-row" aria-hidden="true" title="Live tab audio">
+    <div
+      className="sp-wave-row"
+      aria-hidden="true"
+      title={title}
+    >
       <div className="sp-wave">
         {samples.map((sample, idx) => (
           <span
@@ -202,6 +194,7 @@ interface TranscriptRowProps {
   registerNode: (id: number, el: HTMLElement | null) => void;
   onCopyEntry: (entry: TranscriptEntry) => void;
   isCopied: boolean;
+  localeVersion: number;
 }
 
 const TranscriptRow = memo(function TranscriptRow({
@@ -215,6 +208,7 @@ const TranscriptRow = memo(function TranscriptRow({
   registerNode,
   onCopyEntry,
   isCopied,
+  localeVersion: _localeVersion,
 }: TranscriptRowProps) {
   const isSameLang = !entry.original || entry.original === entry.translated;
   const tsText = formatEntryTimestamp(entry, timestampFormat);
@@ -245,7 +239,10 @@ const TranscriptRow = memo(function TranscriptRow({
     >
       <div className="sp-entry-meta">
         {tsText ? (
-          <time className="sp-entry-time" title={`Recorded at ${clockTooltip}`}>
+          <time
+            className="sp-entry-time"
+            title={i18n.t('sidepanel.recordedAt', [clockTooltip])}
+          >
             {tsText}
           </time>
         ) : (
@@ -254,11 +251,11 @@ const TranscriptRow = memo(function TranscriptRow({
         <button
           type="button"
           className={`sp-entry-copy ${isCopied ? 'is-copied' : ''}`}
-          title="Copy this line"
-          aria-label="Copy this line"
+          title={i18n.t('sidepanel.copyLineTitle')}
+          aria-label={i18n.t('sidepanel.copyLineTitle')}
           onClick={() => onCopyEntry(entry)}
         >
-          {isCopied ? 'Copied' : 'Copy'}
+          {isCopied ? i18n.t('common.actions.copied') : i18n.t('common.actions.copy')}
         </button>
       </div>
 
@@ -286,7 +283,55 @@ const TranscriptRow = memo(function TranscriptRow({
 });
 
 export default function App() {
-  const [status, setStatus] = useState<StatusPayload>({
+  const { resolvedLocale, localeVersion } = useI18n();
+
+  useEffect(() => {
+    document.documentElement.lang = resolvedLocale;
+    document.title = i18n.t('sidepanel.pageTitle');
+  }, [resolvedLocale, localeVersion]);
+
+  const displayModeOptions = useMemo<
+    Array<{ mode: SubtitleDisplayMode; label: string }>
+  >(
+    () => [
+      { mode: 'bilingual', label: i18n.t('common.displayMode.bilingual') },
+      { mode: 'translated', label: i18n.t('common.displayMode.translated') },
+      { mode: 'original', label: i18n.t('common.displayMode.original') },
+    ],
+    [localeVersion],
+  );
+
+  const timestampLabels = useMemo<
+    Record<TimestampFormat, { label: string; title: string }>
+  >(
+    () => ({
+      elapsed: {
+        label: i18n.t('sidepanel.timestamps.elapsedLabel'),
+        title: i18n.t('sidepanel.timestamps.elapsedTitle'),
+      },
+      clock: {
+        label: i18n.t('sidepanel.timestamps.clockLabel'),
+        title: i18n.t('sidepanel.timestamps.clockTitle'),
+      },
+      hidden: {
+        label: i18n.t('sidepanel.timestamps.hiddenLabel'),
+        title: i18n.t('sidepanel.timestamps.hiddenTitle'),
+      },
+    }),
+    [localeVersion],
+  );
+
+  const stateLabels = useMemo<Record<StatusPayload['state'], string>>(
+    () => ({
+      idle: i18n.t('common.state.idle'),
+      loading_models: i18n.t('common.state.loadingModels'),
+      capturing: i18n.t('common.state.capturing'),
+      error: i18n.t('common.state.error'),
+    }),
+    [localeVersion],
+  );
+
+  const [status, setStatus] = useState<StatusPayload>(() => ({
     state: 'idle',
     tabId: null,
     config: {
@@ -295,8 +340,8 @@ export default function App() {
       modelId: 'onnx-community/whisper-base',
       quantization: 'auto',
     },
-    message: 'Ready',
-  });
+    message: i18n.t('status.ready'),
+  }));
 
   const [session, setSession] = useState<TranscriptSession>(() =>
     createEmptyTranscriptSession(),
@@ -681,9 +726,7 @@ export default function App() {
       ) {
         const TranslatorAPI = window.Translator;
         if (!TranslatorAPI) {
-          throw new Error(
-            'Chrome Built-in Translator API is unavailable. Please use Chrome 138+.',
-          );
+          throw new Error(i18n.t('status.errors.translatorUnavailable'));
         }
 
         const avail = await TranslatorAPI.availability({
@@ -694,7 +737,10 @@ export default function App() {
 
         if (avail === 'unavailable') {
           throw new Error(
-            `Translation pair ${sourceLang.toUpperCase()} → ${targetLang.toUpperCase()} is not supported offline by Chrome.`,
+            i18n.t('status.errors.pairUnsupported', [
+              sourceLang.toUpperCase(),
+              targetLang.toUpperCase(),
+            ]),
           );
         }
 
@@ -725,7 +771,7 @@ export default function App() {
       if (controller.signal.aborted) return;
 
       if (!tab?.id) {
-        throw new Error('No active tab found in this window.');
+        throw new Error(i18n.t('status.errors.noActiveTabInWindow'));
       }
 
       const effectiveModelId =
@@ -752,7 +798,9 @@ export default function App() {
       ) {
         return;
       }
-      setLocalError(err instanceof Error ? err.message : 'Failed to start');
+      setLocalError(
+        err instanceof Error ? err.message : i18n.t('status.errors.failedToStart'),
+      );
     } finally {
       if (startAbortRef.current === controller) {
         startAbortRef.current = null;
@@ -776,7 +824,7 @@ export default function App() {
   const statusBannerMessage =
     localError ??
     (prewarmProgress !== null
-      ? `Downloading Chrome Translator pack (${prewarmProgress}%)...`
+      ? i18n.t('status.downloadingTranslatorPack', [String(prewarmProgress)])
       : status.state === 'loading_models' || status.state === 'error'
         ? status.message
         : null);
@@ -794,7 +842,7 @@ export default function App() {
   const langPairText =
     langSource === langTarget ? langSource : `${langSource} → ${langTarget}`;
 
-  const tsMeta = TIMESTAMP_LABELS[timestampFormat];
+  const tsMeta = timestampLabels[timestampFormat];
   const hasEntries = session.entries.length > 0;
   const showJumpToLatest = !isFollowing && hasEntries && !hasSearch;
 
@@ -804,7 +852,7 @@ export default function App() {
         <div className="sp-header-top">
           <div className="sp-brand">
             <h1>AnySub</h1>
-            <span className="sp-brand-sub">Transcript</span>
+            <span className="sp-brand-sub">{i18n.t('sidepanel.brandSub')}</span>
           </div>
 
           <div className="sp-header-right">
@@ -813,8 +861,8 @@ export default function App() {
                 className={`sp-badge sp-badge-device sp-badge-${status.device}`}
                 title={
                   status.device === 'webgpu'
-                    ? 'Whisper running on WebGPU'
-                    : 'Whisper running on WebAssembly'
+                    ? i18n.t('common.device.webgpuTitle')
+                    : i18n.t('common.device.wasmTitle')
                 }
               >
                 {status.device === 'webgpu' ? 'WebGPU' : 'WASM'}
@@ -822,25 +870,25 @@ export default function App() {
             )}
             <span className={`sp-badge sp-badge-${status.state}`}>
               {status.state === 'capturing' && <span className="sp-live-dot" />}
-              {STATE_LABELS[status.state]}
+              {stateLabels[status.state]}
             </span>
             {!isRunning ? (
               <button
                 type="button"
                 className="sp-ctrl-btn sp-ctrl-start"
                 onClick={() => void handleStartCapture()}
-                title="Start live subtitles on active tab"
+                title={i18n.t('sidepanel.startTitle')}
               >
-                Start
+                {i18n.t('common.actions.start')}
               </button>
             ) : (
               <button
                 type="button"
                 className="sp-ctrl-btn sp-ctrl-stop"
                 onClick={() => void handleStopCapture()}
-                title="Stop live subtitles"
+                title={i18n.t('sidepanel.stopTitle')}
               >
-                Stop
+                {i18n.t('common.actions.stop')}
               </button>
             )}
           </div>
@@ -850,15 +898,14 @@ export default function App() {
           <div className="sp-session-bar">
             <span
               className="sp-session-title"
-              title={session.tabTitle || 'Active tab'}
+              title={session.tabTitle || i18n.t('sidepanel.activeTabFallback')}
             >
-              {session.tabTitle || 'Active tab'}
+              {session.tabTitle || i18n.t('sidepanel.activeTabFallback')}
             </span>
             <div className="sp-session-meta">
               <span className="sp-meta-chip">{langPairText}</span>
               <span className="sp-meta-count">
-                {session.entries.length}{' '}
-                {session.entries.length === 1 ? 'line' : 'lines'}
+                {i18n.t('sidepanel.lineCount', session.entries.length)}
               </span>
             </div>
           </div>
@@ -885,9 +932,15 @@ export default function App() {
         )}
       </header>
 
-      <AudioWave active={status.state === 'capturing'} />
+      <AudioWave
+        active={status.state === 'capturing'}
+        title={i18n.t('sidepanel.audioWaveTitle')}
+      />
 
-      <section className="sp-controls" aria-label="Transcript search and controls">
+      <section
+        className="sp-controls"
+        aria-label={i18n.t('sidepanel.controlsAria')}
+      >
         <div className="sp-search-row">
           <div className="sp-search-box">
             <svg
@@ -907,8 +960,8 @@ export default function App() {
               ref={searchInputRef}
               type="search"
               className="sp-search-input"
-              placeholder="Search transcript… (/)"
-              aria-label="Search transcript"
+              placeholder={i18n.t('sidepanel.searchPlaceholder')}
+              aria-label={i18n.t('sidepanel.searchAria')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={handleSearchKeyDown}
@@ -917,8 +970,8 @@ export default function App() {
               <button
                 type="button"
                 className="sp-search-clear"
-                aria-label="Clear search"
-                title="Clear search (Esc)"
+                aria-label={i18n.t('sidepanel.clearSearchAria')}
+                title={i18n.t('sidepanel.clearSearchTitle')}
                 onClick={() => {
                   setSearchQuery('');
                   searchInputRef.current?.focus();
@@ -943,8 +996,8 @@ export default function App() {
                 className="sp-icon-btn"
                 disabled={matchIds.length === 0}
                 onClick={handlePrevMatch}
-                title="Previous match (Shift+Enter)"
-                aria-label="Previous match"
+                title={i18n.t('sidepanel.prevMatchTitle')}
+                aria-label={i18n.t('sidepanel.prevMatchAria')}
               >
                 ↑
               </button>
@@ -953,8 +1006,8 @@ export default function App() {
                 className="sp-icon-btn"
                 disabled={matchIds.length === 0}
                 onClick={handleNextMatch}
-                title="Next match (Enter)"
-                aria-label="Next match"
+                title={i18n.t('sidepanel.nextMatchTitle')}
+                aria-label={i18n.t('sidepanel.nextMatchAria')}
               >
                 ↓
               </button>
@@ -967,12 +1020,12 @@ export default function App() {
             aria-pressed={filterOnlyMatches}
             title={
               filterOnlyMatches
-                ? 'Showing matching lines only (click to show full context)'
-                : 'Show only matching lines when searching'
+                ? i18n.t('sidepanel.filterActiveTitle')
+                : i18n.t('sidepanel.filterInactiveTitle')
             }
             onClick={() => setFilterOnlyMatches((v) => !v)}
           >
-            Filter
+            {i18n.t('sidepanel.filter')}
           </button>
         </div>
 
@@ -980,9 +1033,9 @@ export default function App() {
           <div
             className="sp-segmented"
             role="radiogroup"
-            aria-label="Transcript display mode"
+            aria-label={i18n.t('sidepanel.displayModeAria')}
           >
-            {DISPLAY_MODE_OPTIONS.map((opt) => (
+            {displayModeOptions.map((opt) => (
               <button
                 key={opt.mode}
                 type="button"
@@ -1011,12 +1064,12 @@ export default function App() {
               disabled={!hasEntries || (hasSearch && filterOnlyMatches && visibleEntries.length === 0)}
               title={
                 hasSearch && filterOnlyMatches
-                  ? 'Copy matching lines to clipboard'
-                  : 'Copy transcript to clipboard'
+                  ? i18n.t('sidepanel.copyMatchingTitle')
+                  : i18n.t('sidepanel.copyAllTitle')
               }
               onClick={handleCopyAll}
             >
-              {copiedAll ? '✓' : 'Copy'}
+              {copiedAll ? '✓' : i18n.t('common.actions.copy')}
             </button>
             <button
               type="button"
@@ -1024,21 +1077,21 @@ export default function App() {
               disabled={!hasEntries || (hasSearch && filterOnlyMatches && visibleEntries.length === 0)}
               title={
                 hasSearch && filterOnlyMatches
-                  ? 'Download matching lines as .txt'
-                  : 'Download transcript as .txt'
+                  ? i18n.t('sidepanel.exportMatchingTitle')
+                  : i18n.t('sidepanel.exportAllTitle')
               }
               onClick={handleExport}
             >
-              Export
+              {i18n.t('common.actions.export')}
             </button>
             <button
               type="button"
               className="sp-mini-btn sp-mini-danger"
               disabled={!hasEntries}
-              title="Clear transcript"
+              title={i18n.t('sidepanel.clearTitle')}
               onClick={handleClear}
             >
-              Clear
+              {i18n.t('common.actions.clear')}
             </button>
           </div>
         </div>
@@ -1057,24 +1110,27 @@ export default function App() {
               {status.state === 'capturing' ? (
                 <>
                   <div className="sp-listening-pulse" aria-hidden="true" />
-                  <p className="sp-empty-title">Listening for speech…</p>
+                  <p className="sp-empty-title">
+                    {i18n.t('sidepanel.empty.listeningTitle')}
+                  </p>
                   <p className="sp-empty-sub">
-                    Transcribed and translated lines will stream here
-                    automatically with timestamps.
+                    {i18n.t('sidepanel.empty.listeningSub')}
                   </p>
                 </>
               ) : status.state === 'loading_models' ? (
                 <>
-                  <p className="sp-empty-title">Preparing local models…</p>
+                  <p className="sp-empty-title">
+                    {i18n.t('sidepanel.empty.loadingTitle')}
+                  </p>
                   <p className="sp-empty-sub">{status.message}</p>
                 </>
               ) : (
                 <>
-                  <p className="sp-empty-title">Live Transcript</p>
+                  <p className="sp-empty-title">
+                    {i18n.t('sidepanel.empty.idleTitle')}
+                  </p>
                   <p className="sp-empty-sub">
-                    Keep a full-height searchable transcript open beside
-                    lectures, podcasts, and long meetings. Configure languages
-                    or Whisper models anytime in the AnySub popup.
+                    {i18n.t('sidepanel.empty.idleSub')}
                   </p>
                   <button
                     type="button"
@@ -1082,23 +1138,25 @@ export default function App() {
                     disabled={isRunning}
                     onClick={() => void handleStartCapture()}
                   >
-                    Start Live Subtitles ({langPairText})
+                    {i18n.t('sidepanel.empty.startCta', [langPairText])}
                   </button>
                 </>
               )}
             </div>
           ) : visibleEntries.length === 0 ? (
             <div className="sp-empty">
-              <p className="sp-empty-title">No matching lines</p>
+              <p className="sp-empty-title">
+                {i18n.t('sidepanel.empty.noMatchesTitle')}
+              </p>
               <p className="sp-empty-sub">
-                No transcript entries matched “{trimmedQuery}”.
+                {i18n.t('sidepanel.empty.noMatchesSub', [trimmedQuery])}
               </p>
               <button
                 type="button"
                 className="sp-mini-btn"
                 onClick={() => setSearchQuery('')}
               >
-                Clear search
+                {i18n.t('sidepanel.empty.clearSearchBtn')}
               </button>
             </div>
           ) : (
@@ -1117,6 +1175,7 @@ export default function App() {
                 registerNode={registerNode}
                 onCopyEntry={handleCopyEntry}
                 isCopied={copiedEntryId === entry.id}
+                localeVersion={localeVersion}
               />
             ))
           )}
@@ -1130,8 +1189,8 @@ export default function App() {
           >
             ↓{' '}
             {unreadCount > 0
-              ? `${unreadCount} new ${unreadCount === 1 ? 'line' : 'lines'}`
-              : 'Jump to latest'}
+              ? i18n.t('sidepanel.newLines', unreadCount)
+              : i18n.t('sidepanel.jumpToLatest')}
           </button>
         )}
       </main>
