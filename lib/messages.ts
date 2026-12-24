@@ -208,6 +208,10 @@ export type ExtensionMessage =
     }
   | {
       target: 'background';
+      type: 'GET_UI_LOCALE';
+    }
+  | {
+      target: 'background';
       type: 'OPEN_SIDE_PANEL';
       windowId?: number;
     }
@@ -234,6 +238,11 @@ export type ExtensionMessage =
       target: 'offscreen';
       type: 'RESET_MODELS';
       scope: 'translator' | 'whisper' | 'all';
+    }
+  | {
+      target: 'offscreen';
+      type: 'SET_UI_LOCALE';
+      locale: string;
     }
   // Offscreen -> Background (to relay to Content Script & Popup)
   | {

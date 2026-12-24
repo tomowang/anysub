@@ -78,6 +78,43 @@ export function resolveEffectiveLocale(setting = currentSetting): string {
   return getUILocale();
 }
 
+function hasNativeI18n(): boolean {
+  try {
+    return typeof browser?.i18n?.getMessage === 'function';
+  } catch {
+    return false;
+  }
+}
+
+function hasStorageLocal(): boolean {
+  try {
+    return typeof browser?.storage?.local?.get === 'function';
+  } catch {
+    return false;
+  }
+}
+
+function resolveBundleLocale(locale: string): ManualLocale {
+  const normalized = locale.trim().toLowerCase().replace(/_/g, '-');
+  if (!normalized) return 'en';
+  if (normalized === 'zh' || normalized.startsWith('zh-')) {
+    if (
+      normalized.includes('hant') ||
+      normalized.includes('-tw') ||
+      normalized.includes('-hk') ||
+      normalized.includes('-mo')
+    ) {
+      return 'zh_TW';
+    }
+    return 'zh_CN';
+  }
+  const base = normalized.split('-')[0] ?? '';
+  if (VALID_MANUAL_LOCALES.has(base as ManualLocale)) {
+    return base as ManualLocale;
+  }
+  return 'en';
+}
+
 function isExtensionOrigin(): boolean {
   try {
     return (
@@ -155,22 +192,25 @@ function updateSnapshotAndNotify() {
 async function applyLocaleSetting(next: UILocaleSetting): Promise<void> {
   const seq = ++loadSeq;
 
-  if (next === 'auto') {
+  if (next === 'auto' && hasNativeI18n()) {
     currentSetting = 'auto';
     activeBundle = null;
     updateSnapshotAndNotify();
     return;
   }
 
+  const targetBundleLocale: ManualLocale =
+    next === 'auto' ? resolveBundleLocale(getUILocale()) : next;
+
   const [bundle, enBundle] = await Promise.all([
-    loadLocaleBundle(next),
-    next === 'en' ? Promise.resolve(null) : loadLocaleBundle('en'),
+    loadLocaleBundle(targetBundleLocale),
+    targetBundleLocale === 'en' ? Promise.resolve(null) : loadLocaleBundle('en'),
   ]);
   if (seq !== loadSeq) return;
 
   currentSetting = next;
   activeBundle = bundle;
-  if (next === 'en') {
+  if (targetBundleLocale === 'en') {
     fallbackEnBundle = bundle;
   } else if (enBundle) {
     fallbackEnBundle = enBundle;
@@ -204,10 +244,29 @@ export function initI18n(): Promise<void> {
   attachStorageListener();
 
   initPromise = (async () => {
+    if (hasStorageLocal()) {
+      try {
+        const res = await browser.storage.local.get(UI_LOCALE_STORAGE_KEY);
+        const setting = sanitizeUILocale(res[UI_LOCALE_STORAGE_KEY]);
+        await applyLocaleSetting(setting);
+        return;
+      } catch {
+        await applyLocaleSetting('auto');
+        return;
+      }
+    }
+
+    // Offscreen documents do not have access to browser.storage; ask background
+    // for the saved locale setting so status strings match the user's choice.
     try {
-      const res = await browser.storage.local.get(UI_LOCALE_STORAGE_KEY);
-      const setting = sanitizeUILocale(res[UI_LOCALE_STORAGE_KEY]);
-      await applyLocaleSetting(setting);
+      const msg: ExtensionMessage = {
+        target: 'background',
+        type: 'GET_UI_LOCALE',
+      };
+      const res = (await browser.runtime.sendMessage(msg)) as
+        | { locale?: unknown }
+        | undefined;
+      await applyLocaleSetting(sanitizeUILocale(res?.locale));
     } catch {
       await applyLocaleSetting('auto');
     }
@@ -216,12 +275,19 @@ export function initI18n(): Promise<void> {
   return initPromise;
 }
 
+export async function syncUILocale(next: UILocaleSetting): Promise<void> {
+  const sanitized = sanitizeUILocale(next);
+  await applyLocaleSetting(sanitized);
+}
+
 export async function setUILocale(next: UILocaleSetting): Promise<void> {
   const sanitized = sanitizeUILocale(next);
   await applyLocaleSetting(sanitized);
-  await browser.storage.local
-    .set({ [UI_LOCALE_STORAGE_KEY]: sanitized })
-    .catch(() => {});
+  if (hasStorageLocal()) {
+    await browser.storage.local
+      .set({ [UI_LOCALE_STORAGE_KEY]: sanitized })
+      .catch(() => {});
+  }
 }
 
 export function getUILocaleSetting(): UILocaleSetting {
@@ -285,7 +351,9 @@ function formatChromeMessage(
 }
 
 const runtimeT = ((key: string, ...args: unknown[]): string => {
-  if (currentSetting === 'auto' || !activeBundle) {
+  const nativeAvailable = hasNativeI18n();
+
+  if (currentSetting === 'auto' && nativeAvailable && !activeBundle) {
     return (nativeI18n.t as (k: string, ...a: unknown[]) => string)(
       key,
       ...args,
@@ -294,13 +362,16 @@ const runtimeT = ((key: string, ...args: unknown[]): string => {
 
   const chromeKey = key.replaceAll('.', '_');
   const rawMessage =
-    activeBundle[chromeKey]?.message ?? fallbackEnBundle?.[chromeKey]?.message;
+    activeBundle?.[chromeKey]?.message ?? fallbackEnBundle?.[chromeKey]?.message;
 
   if (!rawMessage) {
-    return (nativeI18n.t as (k: string, ...a: unknown[]) => string)(
-      key,
-      ...args,
-    );
+    if (nativeAvailable) {
+      return (nativeI18n.t as (k: string, ...a: unknown[]) => string)(
+        key,
+        ...args,
+      );
+    }
+    return key;
   }
 
   let count: number | undefined;

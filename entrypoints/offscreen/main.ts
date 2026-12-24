@@ -1,5 +1,5 @@
 import { pipeline, env } from '@huggingface/transformers';
-import { i18n, initI18n } from '@/lib/i18n';
+import { i18n, initI18n, sanitizeUILocale, syncUILocale } from '@/lib/i18n';
 import {
   getWhisperLanguageName,
   isChineseScriptPair,
@@ -659,6 +659,12 @@ browser.runtime.onMessage.addListener((rawMsg: unknown, _sender, sendResponse) =
   }
   if (msg.type === 'STOP_CAPTURE') {
     void stopCapture(false).finally(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if (msg.type === 'SET_UI_LOCALE') {
+    void syncUILocale(sanitizeUILocale(msg.locale)).finally(() =>
+      sendResponse({ ok: true }),
+    );
     return true;
   }
   if (msg.type === 'RESET_MODELS') {

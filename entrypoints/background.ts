@@ -1,4 +1,5 @@
 import {
+  getUILocaleSetting,
   i18n,
   initI18n,
   loadExtensionLocaleBundle,
@@ -600,6 +601,13 @@ export default defineBackground(() => {
   });
 
   subscribeI18n(() => {
+    const syncOffscreenMsg: ExtensionMessage = {
+      target: 'offscreen',
+      type: 'SET_UI_LOCALE',
+      locale: getUILocaleSetting(),
+    };
+    browser.runtime.sendMessage(syncOffscreenMsg).catch(() => {});
+
     void storageReady.then(() => {
       if (currentStatus.state === 'idle') {
         currentStatus = {
@@ -766,6 +774,12 @@ export default defineBackground(() => {
         void loadExtensionLocaleBundle(sanitized)
           .then((messages) => sendResponse({ messages }))
           .catch(() => sendResponse({ messages: null }));
+        return true;
+      }
+      case 'GET_UI_LOCALE': {
+        void initI18n()
+          .then(() => sendResponse({ locale: getUILocaleSetting() }))
+          .catch(() => sendResponse({ locale: 'auto' }));
         return true;
       }
       case 'OPEN_SIDE_PANEL': {
